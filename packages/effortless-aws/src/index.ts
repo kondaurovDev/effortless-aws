@@ -1,7 +1,3 @@
-// Config
-export type { EffortlessConfig } from "./config"
-export { defineConfig } from "./config"
-
 // Handlers
 export { defineTable } from "./handlers/define-table"
 export { defineApp } from "./handlers/define-app"

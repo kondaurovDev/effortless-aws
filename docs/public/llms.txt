@@ -4,30 +4,26 @@
 
 Effortless AWS is a TypeScript framework where you define AWS resources (Lambda, DynamoDB, SQS, S3, SES, CloudFront, Fargate, MCP) by exporting handler objects from `.ts` files. The framework handles all infrastructure — IAM roles, Lambda Function URLs, event source mappings, Lambda layers — automatically. No YAML, no CloudFormation, no state files.
 
-- Package: `effortless-aws` (npm)
-- CLI: `eff deploy`
+- Package: `effortless-aws` (npm) — what handlers import
+- CLI: `eff`, one native binary (`brew install kondaurovDev/tap/effortless-aws`, `install.sh`, or the npm launcher `@effortless-aws/cli`); `eff deploy`
 - Docs: https://effortless-aws.website
 
 ## Project setup
 
-```typescript
-// effortless.config.ts
-import { defineConfig } from "effortless-aws";
-
-export default defineConfig({
-  name: "my-service",
-  region: "eu-central-1",
-  handlers: ["src/**/*.ts"],
-  stage: "dev",
-  lambda: {
-    memory: 256,
-    timeout: "30 seconds",
-    runtime: "nodejs24.x",
-  },
-});
+```jsonc
+// effortless.jsonc
+{
+  "$schema": "https://unpkg.com/@effortless-aws/cli/schema.json",
+  "name": "my-service",
+  "region": "eu-central-1",
+  "stage": "dev",
+  "handlers": ["src/**/*.ts"]
+}
 ```
 
-All Lambdas run on ARM64 (Graviton2). Not configurable.
+Lambda memory and timeout are set per handler with `.setup({ memory: 512, timeout: "30s" })`; defaults are 256 MB and 30 seconds. All Lambdas run on ARM64 (Graviton2). Not configurable.
+
+Handler options are read from the source statically — write them as literals, not computed values.
 
 ## Core concepts
 

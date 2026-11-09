@@ -1,6 +1,7 @@
 node_modules
 dist
-packages/effortless-aws-cli/src/aws/clients
+bin
+completions
 .temp-*
 .effortless
 integration/.env

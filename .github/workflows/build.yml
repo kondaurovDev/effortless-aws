@@ -8,7 +8,33 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
+  go:
+    name: Go (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Format
+        run: test -z "$(gofmt -l main.go internal)"
+
+      - name: Test
+        run: go test -race ./...
+
+  node:
     name: Build and Test
     runs-on: ubuntu-latest
     steps:

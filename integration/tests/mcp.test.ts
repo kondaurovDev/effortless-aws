@@ -31,7 +31,7 @@ const rpcRaw = async (method: string, headers?: Record<string, string>) => {
 beforeAll(() => {
   if (!env.mcpUrl) {
     throw new Error(
-      "MCP_URL is not set. Deploy first:\n  cd integration && pnpm eff deploy"
+      "MCP_URL is not set. Deploy first:\n  cd integration && eff deploy"
     );
   }
   if (!env.mcpToken) {

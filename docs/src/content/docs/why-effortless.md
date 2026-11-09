@@ -29,7 +29,7 @@ my-service/
 │   ├── orders.ts                 ← API + database + stream processing
 │   ├── uploads.ts                ← file storage + image processing
 │   └── notifications.ts         ← queue + email
-├── effortless.config.ts        ← project name, region, defaults
+├── effortless.jsonc            ← project name, region, where the handlers are
 └── package.json
 ```
 
@@ -246,7 +246,7 @@ No manual SSM calls. No `GetParameter` permission writing. No environment variab
 - **Not multi-cloud.** AWS only. This focus is what makes deep integration possible.
 - **Not a managed platform.** Deploys to your AWS account. You own the resources.
 - **Not a full IaC tool.** Covers the serverless product stack (Lambda, DynamoDB, SQS, S3, SES, CloudFront). For VPCs, RDS, or ECS — use Terraform/CDK alongside.
-- **Not zero-config.** You still need `effortless.config.ts` for project name and region. But that's one file, not five.
+- **Not zero-config.** You still need `effortless.jsonc` for project name and region. But that's one file, not five.
 
 ## Next steps
 

@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://unpkg.com/@effortless-aws/cli/schema.json",
+  "title": "effortless-aws project config",
+  "description": "effortless.jsonc — the project name, the default region and stage, and where the handlers are.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name"],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Editor hint; ignored by eff."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Project name, the prefix of every AWS resource: {name}-{stage}-{handler}. Changing it means redeploying everything."
+    },
+    "region": {
+      "type": "string",
+      "description": "Default AWS region. `eff --region` overrides it.",
+      "default": "eu-central-1"
+    },
+    "stage": {
+      "type": "string",
+      "description": "Default deployment stage; each stage gets its own resources. `eff --stage` overrides it.",
+      "default": "dev"
+    },
+    "handlers": {
+      "description": "Where the handlers are: a directory (scanned for **/*.ts), a .ts file, or a glob — one or a list.",
+      "oneOf": [
+        { "type": "string", "minLength": 1 },
+        { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1 }
+      ]
+    }
+  }
+}

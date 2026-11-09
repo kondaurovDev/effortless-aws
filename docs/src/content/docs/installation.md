@@ -5,15 +5,19 @@ description: Install effortless-aws, set up credentials, and deploy your first h
 
 ## Install
 
+Two pieces: the `effortless-aws` package your handlers import, and the `eff` command that deploys them. `eff` is a single native binary, with no Node needed to run it.
+
 ```bash
 # Runtime library — add to your project
 npm install effortless-aws
 
-# CLI — install globally (recommended)
-npm install -g @effortless-aws/cli
+# The eff command, one of:
+brew install kondaurovDev/tap/effortless-aws                                        # macOS, with shell completions
+curl -fsSL https://raw.githubusercontent.com/kondaurovDev/effortless-aws/main/install.sh | sh   # macOS / Linux
+npm install -D @effortless-aws/cli                                                  # pins the version per project; run as `pnpm eff` / `npx eff`
 ```
 
-Or use the CLI without installing globally via `npx eff`.
+Every GitHub release also carries a tarball, `.deb` and `.rpm` per platform, and `go install github.com/kondaurovDev/effortless-aws@latest` builds it from source.
 
 ## AWS Credentials
 
@@ -42,17 +46,16 @@ A [Control Plane Lambda](/roadmap#control-plane--web-dashboard) is planned that 
 
 ## First deploy
 
-### 1. Create config file
+### 1. Create the config file
 
-```typescript
-// effortless.config.ts
-import { defineConfig } from "effortless-aws";
-
-export default defineConfig({
-  name: "my-service",
-  region: "eu-central-1",
-  handlers: ["src/**/*.ts"],
-});
+```jsonc
+// effortless.jsonc
+{
+  "$schema": "https://unpkg.com/@effortless-aws/cli/schema.json",
+  "name": "my-service",
+  "region": "eu-central-1",
+  "handlers": ["src/**/*.ts"]
+}
 ```
 
 ### 2. Define a handler

@@ -43,9 +43,11 @@ The same principle works for S3 buckets, SQS queues, SES email, static sites, SS
 ## Getting started
 
 ```bash
-npm install effortless-aws
-npm install -D @effortless-aws/cli
+npm install effortless-aws                       # the package your handlers import
+brew install kondaurovDev/tap/effortless-aws     # the eff command — one native binary
 ```
+
+Other ways to get `eff`: `curl -fsSL https://raw.githubusercontent.com/kondaurovDev/effortless-aws/main/install.sh | sh`, `npm install -D @effortless-aws/cli` (pins the version per project), or a tarball, `.deb` or `.rpm` from the [releases](https://github.com/kondaurovDev/effortless-aws/releases).
 
 Full docs, examples, and API reference: **[effortless-aws.website](https://effortless-aws.website)**
 

@@ -1,0 +1,37 @@
+{
+  "name": "@effortless-aws/cli",
+  "version": "0.0.0-dev",
+  "private": true,
+  "description": "The eff command line for effortless-aws: export handlers, deploy with one command. One native binary.",
+  "keywords": [
+    "aws",
+    "lambda",
+    "serverless",
+    "cli",
+    "deploy",
+    "infrastructure-from-code"
+  ],
+  "homepage": "https://effortless-aws.website",
+  "bugs": "https://github.com/kondaurovDev/effortless-aws/issues",
+  "license": "MIT",
+  "author": {
+    "name": "Aleksandr Kondaurov",
+    "email": "kondaurov.dev@gmail.com"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kondaurovDev/effortless-aws",
+    "directory": "npm/cli"
+  },
+  "bin": {
+    "eff": "bin/eff.js",
+    "effortless": "bin/eff.js"
+  },
+  "files": [
+    "bin",
+    "schema.json"
+  ],
+  "engines": {
+    "node": ">=18"
+  }
+}

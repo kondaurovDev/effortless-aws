@@ -7,20 +7,21 @@ Every Effortless project starts with a config file in the project root. This is 
 
 ## Overview
 
-Create `effortless.config.ts` at the root of your project:
+Create `effortless.jsonc` (or `effortless.json`) at the root of your project:
 
-```typescript
-// effortless.config.ts
-import { defineConfig } from "effortless-aws";
-
-export default defineConfig({
-  name: "my-service",
-  region: "eu-central-1",
-  handlers: ["src/**/*.ts"],
-});
+```jsonc
+// effortless.jsonc
+{
+  "$schema": "https://unpkg.com/@effortless-aws/cli/schema.json",
+  "name": "my-service",
+  "region": "eu-central-1",
+  "handlers": ["src/**/*.ts"]
+}
 ```
 
-That's the minimum — a name, a region, and a pattern to find handlers. The `defineConfig` helper gives you full autocompletion and type checking. Effortless will discover all `defineApi`, `defineTable`, `defineQueue`, and other handler exports in matching files.
+That's the minimum — a name, a region, and a pattern to find handlers. The `$schema` line gives your editor completion and validation; comments and trailing commas are fine. Effortless will discover all `defineApi`, `defineTable`, `defineQueue`, and other handler exports in matching files.
+
+An unknown key is an error, so a typo never quietly does nothing.
 
 ## Project Config
 
@@ -28,7 +29,7 @@ That's the minimum — a name, a region, and a pattern to find handlers. The `de
 
 The project name is used as a prefix for all AWS resources: Lambda functions, DynamoDB tables, SQS queues, IAM roles, etc.
 
-For example, with `name: "orders"` and stage `dev`, a handler named `createOrder` becomes `orders-dev-createOrder` in AWS.
+For example, with `"name": "orders"` and stage `dev`, a handler named `createOrder` becomes `orders-dev-createOrder` in AWS.
 
 Choose a short, unique name — changing it later means redeploying everything.
 
@@ -46,62 +47,23 @@ Override per deploy with `eff deploy --stage prod`. This lets you run multiple e
 
 ### `handlers`
 
-Glob patterns or directory paths to scan for handler exports. Used by `eff deploy` (without a file argument) to auto-discover all handlers.
+Glob patterns or directory paths to scan for handler exports. Used by `eff deploy` (without a target) to discover all handlers.
 
-```typescript
-handlers: "src"
+```jsonc
+"handlers": "src"
 ```
 
-```typescript
-handlers: ["src/**/*.ts", "lib/**/*.handler.ts"]
+```jsonc
+"handlers": ["src/**/*.ts", "lib/**/*.handler.ts"]
 ```
 
-If you pass a file directly to the CLI (`eff deploy src/api.ts`), only that file is deployed — regardless of this setting.
+A directory is scanned for `**/*.ts`; a `.ts` file and a glob are used as written.
 
-### `lambda`
-
-Default Lambda settings applied to all handlers. Individual handlers can override any of these.
-
-```typescript
-lambda: {
-  memory: 256,
-  timeout: "30 seconds",
-  runtime: "nodejs24.x",
-}
-```
-
-| Option | Default | Why |
-|--------|---------|-----|
-| `memory` | `256` | Enough for most API handlers and stream processors. AWS allocates CPU proportionally — more memory means more CPU. |
-| `timeout` | `"30 seconds"` | Covers typical API calls and background tasks. AWS maximum is 15 minutes. |
-| `runtime` | `"nodejs24.x"` | Latest Node.js LTS available in Lambda. Faster cold starts and better performance than older versions. |
-
-:::tip
-For CPU-intensive handlers (image processing, PDF generation), increase `memory` — AWS allocates proportional CPU. 1769 MB gives you one full vCPU.
-:::
+If you pass a file to the CLI (`eff deploy src/api.ts`), only that file's handlers are deployed — discovery still covers everything, so deps resolve.
 
 ### Architecture
 
-All Lambdas run on **ARM64** (AWS Graviton2) by default. Graviton2 is ~20% cheaper than x86_64 and offers better price-performance for most Node.js workloads. This is not configurable — there's no reason to use x86 for new Lambda functions.
-
-## Full Example
-
-```typescript
-// effortless.config.ts
-import { defineConfig } from "effortless-aws";
-
-export default defineConfig({
-  name: "my-service",
-  region: "eu-central-1",
-  stage: "dev",
-  handlers: ["src/**/*.ts"],
-  lambda: {
-    memory: 256,
-    timeout: "30 seconds",
-    runtime: "nodejs24.x",
-  },
-});
-```
+All Lambdas run on **ARM64** (AWS Graviton2). Graviton2 is ~20% cheaper than x86_64 and offers better price-performance for most Node.js workloads. This is not configurable — there's no reason to use x86 for new Lambda functions.
 
 ## Per-handler Overrides
 
@@ -130,9 +92,15 @@ If you also need cold-start init, pass both a factory and settings:
 )
 ```
 
+Defaults: 256 MB and 30 seconds. Options are read from your code without running it, so they have to be written inline — a value computed elsewhere (`memory: SIZE`) is reported with its line instead of being deployed as something else.
+
 ### `memory` and `timeout`
 
-Override the project defaults for a specific handler. Timeout accepts a `Duration` — a plain number of seconds or a string like `"30s"`, `"2m"`, `"1h"`.
+Override the defaults for a specific handler. Timeout accepts a `Duration` — a plain number of seconds or a string like `"30s"`, `"2m"`, `"1h"`.
+
+:::tip
+For CPU-intensive handlers (image processing, PDF generation), increase `memory` — AWS allocates proportional CPU. 1769 MB gives you one full vCPU.
+:::
 
 ### `permissions`
 

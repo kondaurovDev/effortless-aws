@@ -9,7 +9,7 @@ description: How effortless works under the hood — build pipeline, deploy flow
 ┌─────────────────────────────────────────────────────────┐
 │                    User's Project                       │
 │                                                         │
-│  effortless.config.ts                                 │
+│  effortless.jsonc                                       │
 │  src/                                                   │
 │    ├── api.ts         → export users = defineApi(...)    │
 │    ├── orders.ts      → export orders = ...             │
@@ -19,10 +19,10 @@ description: How effortless works under the hood — build pipeline, deploy flow
                           │
                           ▼
 ┌─────────────────────────────────────────────────────────┐
-│                    effortless-aws CLI                    │
+│                    eff (one native binary)               │
 │                                                         │
-│  1. Load config (effortless.config.ts)                │
-│  2. Analyze handlers (ts-morph)                         │
+│  1. Load config (effortless.jsonc)                      │
+│  2. Analyze handlers (TypeScript AST, nothing executed)  │
 │     - Find all defineApi/defineTable/etc exports         │
 │     - Extract metadata from handler configs             │
 │  3. Bundle each handler (esbuild)                       │

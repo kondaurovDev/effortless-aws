@@ -106,13 +106,13 @@ An IAM user or role with permissions to create Lambda functions, DynamoDB tables
 
 ### What AWS region should I use?
 
-The region closest to your users. Effortless supports any AWS region. Set it in `effortless.config.ts`:
+The region closest to your users. Effortless supports any AWS region. Set it in `effortless.jsonc`:
 
-```typescript
-export default defineConfig({
-  name: "my-app",
-  region: "eu-west-1",
-});
+```jsonc
+{
+  "name": "my-app",
+  "region": "eu-west-1"
+}
 ```
 
 ---
@@ -127,24 +127,19 @@ Heavy dependencies go into a shared Lambda Layer. This is handled automatically 
 
 ### Can I control Lambda memory and timeout?
 
-Yes, in `effortless.config.ts`:
+Yes, per handler with `.setup()`:
 
 ```typescript
-export default defineConfig({
-  name: "my-app",
-  region: "eu-west-1",
-  lambda: {
-    memory: 512,
-    timeout: "30 seconds",
-  },
-});
+export const api = defineApi({ basePath: "/api" })
+  .setup({ memory: 512, timeout: "30s" })
+  .get({ path: "/" }, async () => ({ status: 200 }));
 ```
 
-You can also override per handler. See [Configuration](/configuration/).
+Defaults are 256 MB and 30 seconds. See [Configuration](/configuration/).
 
 ### Can I use Lambda inside a VPC?
 
-VPC support is planned. When available, it will be configurable in `effortless.config.ts`.
+VPC support is planned. When available, it will be configurable in `effortless.jsonc`.
 
 ### Can I use npm packages in my handlers?
 

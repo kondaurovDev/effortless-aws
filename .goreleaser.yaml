@@ -1,0 +1,78 @@
+# Release builds: `git tag v1.0.0 && git push --tags` runs
+# .github/workflows/release.yml, which runs this. A pre-release tag
+# (v1.0.0-rc.1) makes a GitHub pre-release; the npm packages go out under the
+# `next` dist-tag then.
+version: 2
+project_name: effortless-aws
+
+before:
+  hooks:
+    # Shell completions ship in the archives; the Homebrew cask installs them.
+    - sh -c 'mkdir -p completions && for shell in bash zsh fish; do go run . completion $shell > completions/eff.$shell; done'
+
+builds:
+  - id: eff
+    main: .
+    binary: eff
+    env:
+      # Pure Go: static on Linux, no libc to match.
+      - CGO_ENABLED=0
+    goos: [darwin, linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w -X github.com/kondaurovDev/effortless-aws/internal/version.Version={{ .Version }}
+
+archives:
+  - formats: [tar.gz]
+    name_template: "eff_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files: [LICENSE, README.md, completions/*]
+
+checksum:
+  name_template: checksums.txt
+
+# `brew install kondaurovDev/tap/effortless-aws`: a cask (Homebrew's packaging
+# for prebuilt binaries) in the tap repository, rewritten on every stable
+# release. Needs HOMEBREW_TAP_TOKEN — a token that can push to that repository.
+homebrew_casks:
+  - name: effortless-aws
+    repository:
+      owner: kondaurovDev
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    homepage: https://effortless-aws.website
+    description: Code-first AWS Lambda framework — export handlers, deploy with one command
+    # A pre-release tag makes a GitHub pre-release only; the tap stays on the
+    # last stable version.
+    skip_upload: auto
+    binaries: [eff]
+    completions:
+      bash: completions/eff.bash
+      zsh: completions/eff.zsh
+      fish: completions/eff.fish
+    hooks:
+      post:
+        # The binary is not notarized: without this, Gatekeeper calls the
+        # downloaded file damaged.
+        install: |
+          if OS.mac?
+            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/eff"]
+          end
+
+# .deb and .rpm on the GitHub release, next to the tarballs.
+nfpms:
+  - package_name: effortless-aws
+    vendor: Aleksandr Kondaurov
+    maintainer: Aleksandr Kondaurov <kondaurov.dev@gmail.com>
+    homepage: https://effortless-aws.website
+    description: Code-first AWS Lambda framework — export handlers, deploy with one command
+    license: MIT
+    formats: [deb, rpm]
+    bindir: /usr/bin
+
+changelog:
+  use: github
+  sort: asc
+
+release:
+  prerelease: auto

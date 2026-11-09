@@ -51,49 +51,50 @@ Follow the pattern from `wrap-bucket.ts`:
 - Export handler type with `C` stripped: `export type [Handler]Handler = _[Handler]Handler<any>`
 - Export client type
 
-### CLI package (`packages/effortless-aws-cli`)
+### The `eff` binary (Go, `internal/`)
 
-**6. Update `src/build/handler-registry.ts`**
+**6. `internal/discover/types.go`** — register the type
 
-Add entry to `handlerRegistry`:
-```typescript
-[handlerKey]: {
-  defineFn: "define[Handler]",
-  handlerProps: ["onCallback1", "onCallback2"],
-  wrapperFn: "wrap[Handler]",
-  wrapperPath: "~/runtime/wrap-[handler]",
-},
-```
+Add a `HandlerType` constant, its entry in `Handlers` (brand, define
+function, handler props, wrapper function and path) and its place in
+`AllTypes`. Discovery, build and deploy all read this registry.
 
-**7. `src/deploy/deploy-[handler].ts`** — Deployment logic
+**7. `internal/deploy/handlers.go`** — deployment logic
 
-Follow the pattern from `deploy-bucket.ts`:
-- Create AWS resource first
-- Return early if `!hasHandler` (resource-only)
-- Set `EFF_DEP_SELF` env var
-- Call `deployCoreLambda()` with config
-- Configure event source
-- Return result with resource name/ARN
+Follow `deployBucket`:
+- Create the AWS resource first (add the wrapper to `internal/aws` if the
+  service is new — one ensure*/delete* pair, idempotent)
+- Return early if `!h.Config.HasHandler` (resource-only), after
+  `r.cleanupStale(...)`
+- Set `EFF_DEP_SELF` in `ExtraEnv`
+- Call `r.deployCoreLambda(...)` with the type's default permissions
+- Configure the event source
+- Return a `HandlerResult` with the resource name/ARN
 
-**8. Update `src/deploy/deploy.ts`**
+Then dispatch it in `deployHandler` (`internal/deploy/project.go`).
 
-- Import deploy function + result type
-- Add to `DiscoveredHandlers`
-- Add discovery loop
-- Add deploy task function
-- Update `resolveHandlerEnv` for new dep type
-- Add name map to `DeployTaskCtx`
+**8. `internal/deploy/resolve.go` and `registry.go`**
+
+- `buildResources` / `resolveEnv`: the dep kind, its `EFF_DEP_*` value and
+  the client permissions it needs
+- `Resources`: every AWS resource the type creates, with its name
+  derivation and delete — cleanup is driven by this list
+
+**9. `internal/cli/status.go` and `cleanup.go`**
+
+- `inferTypeFromResources` / `inferHandlerType`: how to recognise the type
+  from its resources; `primaryResource`: the one that must exist
 
 ### Tests (`packages/effortless-aws/test`)
 
-**9. `test/[handler]-client.test.ts`** — Client tests
+**10. `test/[handler]-client.test.ts`** — Client tests
 
 Follow `bucket-client.test.ts` pattern:
 - Mock AWS SDK before imports
 - Test each operation
 - Test lazy init, error handling, pagination
 
-**10. `test/wrap-[handler].test.ts`** — Wrapper tests
+**11. `test/wrap-[handler].test.ts`** — Wrapper tests
 
 Follow `wrap-bucket.test.ts` pattern:
 - Mock handler-utils and client
@@ -102,11 +103,12 @@ Follow `wrap-bucket.test.ts` pattern:
 
 ## Conventions
 
-- **Import alias**: `~aws/*` → `src/*` in runtime package, `~cli/*` → `src/*` in CLI
+- **Import alias**: `~aws/*` → `src/*` in the runtime package
 - **Brand format**: `"effortless-[handler-kebab-case]"`
 - **Env var format**: `EFF_DEP_${key}=[type]:[resourceName]`
 - **Builder callbacks that return handler are "terminal" methods**
-- **Effect wrappers**: CLI uses Effect wrappers from `src/aws/clients/`, never direct AWS SDK
+- **AWS access in Go**: through `internal/aws` only, never a raw SDK client
+  in `deploy`
 - **No Effect in runtime package public API**
 
 ## Before starting
@@ -115,4 +117,4 @@ Follow `wrap-bucket.test.ts` pattern:
 2. Ask: what events does it process? (or is it resource-only like mailer?)
 3. Ask: what client operations do users need? (put/get/delete/list etc.)
 4. Read existing similar handler files to match patterns exactly
-5. Run `pnpm typecheck` and `pnpm test` after creating all files
+5. Run `pnpm typecheck`, `pnpm test` and `go test ./...` after creating all files

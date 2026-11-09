@@ -1,25 +1,29 @@
-name: Publish Packages
+name: Release
 
+# A version tag releases everything at that version: the eff binary (GitHub
+# release, Homebrew tap, deb/rpm), the npm launcher @effortless-aws/cli with
+# its platform packages, and the runtime package effortless-aws.
+# A pre-release tag (v1.0.0-rc.1) makes a GitHub pre-release and publishes
+# the npm packages under the `next` dist-tag.
 on:
-  workflow_run:
-    workflows: [Build]
-    types: [completed]
-    branches: [main]
+  push:
+    tags: ["v*"]
 
-concurrency: ${{ github.workflow }}-${{ github.ref }}
+permissions:
+  contents: write # the GitHub release
+  id-token: write # npm provenance
 
 jobs:
-  publish:
-    name: Publish Packages
+  release:
+    name: Release
     runs-on: ubuntu-latest
-    if: github.event.workflow_run.conclusion == 'success'
-    permissions:
-      contents: write
-      pull-requests: write
-      id-token: write
+
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          # GoReleaser reads the history for the changelog.
+          fetch-depth: 0
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
@@ -32,19 +36,46 @@ jobs:
           node-version: 24
           cache: pnpm
 
-      - name: Install Dependencies
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build
-        run: pnpm build
+      - name: Test
+        run: |
+          go test ./...
+          pnpm test
 
-      - name: Create Release Pull Request or Publish to npm
-        id: changesets
-        uses: changesets/action@v1
+      - name: Build the runtime package
+        run: pnpm --filter effortless-aws build
+
+      - name: GoReleaser
+        uses: goreleaser/goreleaser-action@v6
         with:
-          publish: pnpm exec changeset publish
-          commit: "chore: release packages"
-          title: "chore: release packages"
+          version: "~> v2"
+          args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NPM_CONFIG_PROVENANCE: true
+          # Pushes the cask to kondaurovDev/homebrew-tap.
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
+
+      # No npm token: the packages trust this workflow (npm trusted publishing
+      # over OIDC, hence `id-token: write`), and provenance comes with it. The
+      # platform packages first, then the launcher that depends on them, then
+      # the runtime package.
+      - name: Publish to npm
+        run: |
+          npm install -g npm@latest
+          version="${GITHUB_REF_NAME#v}"
+          tag=latest
+          case "$version" in *-*) tag=next ;; esac
+          for dir in $(node npm/build.mjs "$version" dist); do
+            npm publish "$dir" --access public --tag "$tag" --provenance
+          done
+          cd packages/effortless-aws
+          npm version "$version" --no-git-tag-version
+          npm publish --access public --tag "$tag" --provenance

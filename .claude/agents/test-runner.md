@@ -11,10 +11,10 @@ Your job is to run tests and type checks, then report **only failures and errors
 
 ## What to run
 
-1. **Type checking**: `pnpm typecheck` (runs across all packages)
-2. **Tests**: `pnpm test` or target specific packages:
+1. **Go (the `eff` binary)**: `go vet ./...`, `gofmt -l main.go internal`, `go test ./...`
+2. **Type checking**: `pnpm typecheck` (runs across the TypeScript packages)
+3. **Tests**: `pnpm test` or target a package:
    - `pnpm --filter effortless-aws test` — runtime library tests
-   - `pnpm --filter @effortless-aws/cli test` — CLI tests
 
 ## How to report
 
