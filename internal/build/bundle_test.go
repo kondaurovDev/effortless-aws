@@ -20,9 +20,6 @@ func fakeRuntime(t *testing.T) string {
       return fn;
     };
   `)
-	writeFile(t, filepath.Join(dir, "wrap-middleware.ts"), `
-    export const wrapMiddlewareFn = (mw: any) => async (event: any) => mw(event.Records[0].cf.request);
-  `)
 	return dir
 }
 
@@ -32,7 +29,8 @@ func TestBundle(t *testing.T) {
 	writeFile(t, filepath.Join(project, "handlers", "api.ts"), `
     import { helper } from "./helper";
     import { ext } from "some-external";
-    export const api = { basePath: "/x", helper, ext };
+    import { DynamoDB } from "@aws-sdk/client-dynamodb";
+    export const api = { basePath: "/x", helper, ext, DynamoDB };
   `)
 	writeFile(t, filepath.Join(project, "handlers", "helper.ts"), `export const helper = () => "inlined-helper";`)
 
@@ -43,7 +41,7 @@ func TestBundle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"createRequire", "inlined-helper", "__preload", `from "some-external"`} {
+	for _, want := range []string{"createRequire", "inlined-helper", "__preload", `from "some-external"`, `from "@aws-sdk/client-dynamodb"`} {
 		if !strings.Contains(result.Code, want) {
 			t.Fatalf("bundle lacks %q:\n%s", want, result.Code)
 		}
@@ -58,25 +56,5 @@ func TestBundle(t *testing.T) {
 
 	if _, err := Bundle(BundleInput{ProjectDir: project, File: "handlers/missing.ts", ExportName: "api", RuntimeDir: runtime}); err == nil || !strings.Contains(err.Error(), "esbuild") {
 		t.Fatalf("missing file should fail with an esbuild error, got %v", err)
-	}
-}
-
-func TestBundleMiddleware(t *testing.T) {
-	runtime := fakeRuntime(t)
-	project := t.TempDir()
-	writeFile(t, filepath.Join(project, "site.ts"), `
-    import { defineStaticSite } from "effortless-aws";
-    import { heavy } from "./heavy";
-    export const site = defineStaticSite({ dir: "dist" })
-      .middleware((req) => { if (req.uri === "/health") return; return { redirect: "/login" }; })
-      .build();
-    export const other = heavy;
-  `)
-	code, err := BundleMiddleware(project, "site.ts", runtime)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(code, "/health") || strings.Contains(code, "defineStaticSite") || strings.Contains(code, "heavy") {
-		t.Fatalf("middleware bundle:\n%s", code)
 	}
 }

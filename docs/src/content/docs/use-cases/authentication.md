@@ -165,10 +165,10 @@ Keep session data small — it's stored in the cookie and sent with every reques
 
 ## Static site authentication
 
-Static sites do not have a built-in `auth` option. If you need to protect a static site, use `.middleware(...)` on `defineStaticSite` for edge-level authentication.
+Static sites do not have a built-in `auth` option. Keep anything that needs a session behind a `defineApi` route with `.auth()` — `.route()` on `defineStaticSite` can serve that API from the site's own domain.
 
 ## See also
 
 - [HTTP API guide](/use-cases/http-api) — routes, validation, database access
-- [Website guide](/use-cases/web-app) — static sites, SPA mode, middleware
+- [Definitions reference — defineStaticSite](/definitions/#definestaticsite) — static sites, SPA mode, API routes
 - [Definitions reference — defineApi](/definitions/#defineapi) — all API configuration options

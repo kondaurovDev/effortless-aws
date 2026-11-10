@@ -122,9 +122,6 @@ func logsCmd() *cobra.Command {
 			}
 			resource := aws.StdName(p.project, p.stage, h.ExportName)
 			logGroup := "/aws/lambda/" + resource
-			if h.Type == discover.Worker {
-				logGroup = "/ecs/" + resource
-			}
 			ctx := cmd.Context()
 			clients, err := aws.New(ctx, p.region)
 			if err != nil {

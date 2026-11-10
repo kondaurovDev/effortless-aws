@@ -74,33 +74,3 @@ func TestResolveStaticFiles(t *testing.T) {
 		t.Fatalf("missing %v", got.Missing)
 	}
 }
-
-func TestDetectAssetPatterns(t *testing.T) {
-	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, "_nuxt", "x.js"), "")
-	writeFile(t, filepath.Join(dir, "favicon.ico"), "")
-	got, err := DetectAssetPatterns(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(got, []string{"/_nuxt/*", "/favicon.ico"}) {
-		t.Fatalf("patterns %v", got)
-	}
-	none, err := DetectAssetPatterns(filepath.Join(dir, "nope"))
-	if err != nil || len(none) != 0 {
-		t.Fatalf("missing dir: %v %v", none, err)
-	}
-}
-
-func TestZipDirectory(t *testing.T) {
-	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, "index.mjs"), "x")
-	writeFile(t, filepath.Join(dir, "chunks", "a.mjs"), "y")
-	content, err := ZipDirectory(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := zipEntries(t, content); !reflect.DeepEqual(got, []string{"chunks/a.mjs", "index.mjs"}) {
-		t.Fatalf("entries %v", got)
-	}
-}

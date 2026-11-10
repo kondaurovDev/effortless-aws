@@ -53,10 +53,6 @@ func inferTypeFromResources(resources []aws.TaggedResource) string {
 		return "s3-bucket"
 	case kinds["sqs"]:
 		return "sqs"
-	case kinds["ses"]:
-		return "ses"
-	case kinds["ecs"]:
-		return "ecs"
 	case kinds["scheduler"]:
 		return "scheduler"
 	case kinds["lambda"]:

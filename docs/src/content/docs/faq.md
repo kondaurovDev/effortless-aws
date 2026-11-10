@@ -288,18 +288,7 @@ export const data = defineApi({ basePath: "/data" })
 
 ### Can I host a React/Vue/Astro site?
 
-Yes, two options:
-
-**SSR framework** (via CloudFront + Lambda Function URL + S3):
-```typescript
-export const app = defineApp()({
-  server: ".output/server",
-  assets: ".output/public",
-  build: "nuxt build",
-});
-```
-
-**Static site / SPA** (via CloudFront + S3):
+Yes, as a static site or SPA (via CloudFront + S3):
 ```typescript
 export const site = defineStaticSite({
   dir: "dist",
@@ -308,16 +297,7 @@ export const site = defineStaticSite({
 }).build();
 ```
 
-See [Website guide](/use-cases/web-app/) for the full comparison.
-
-### Which hosting option should I choose?
-
-| | `defineApp` | `defineStaticSite` |
-|---|---|---|
-| Served from | CloudFront + Lambda Function URL + S3 | CloudFront + S3 |
-| Server-side rendering | Yes | No |
-| Global CDN | Yes | Yes |
-| Best for | SSR frameworks (Nuxt, Astro SSR) | Static sites, SPAs, docs |
+See [defineStaticSite](/definitions/#definestaticsite) for all options.
 
 ---
 

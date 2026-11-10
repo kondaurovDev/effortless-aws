@@ -29,19 +29,3 @@ func GenerateEntryPoint(sourcePath, exportName string, typ discover.HandlerType,
 	return fmt.Sprintf("%s\nimport { %s } from \"%s\";\nexport const handler = %s(%s);\nawait handler.__preload?.();\n",
 		importStmt, def.WrapperFn, wrapperPath, def.WrapperFn, importName)
 }
-
-// GenerateMiddlewareEntryPoint writes a standalone Lambda@Edge module from
-// just the middleware function and the imports it uses.
-func GenerateMiddlewareEntryPoint(source, runtimeDir string) (entryPoint, exportName string, err error) {
-	mw, err := discover.ExtractMiddleware(source)
-	if err != nil {
-		return "", "", err
-	}
-	wrapperPath := discover.Handlers[discover.StaticSite].WrapperPath
-	if runtimeDir != "" {
-		wrapperPath = strings.Replace(wrapperPath, "~/runtime", runtimeDir, 1)
-	}
-	entryPoint = fmt.Sprintf("%s\nimport { wrapMiddlewareFn } from \"%s\";\nconst __middleware = %s;\nexport const handler = wrapMiddlewareFn(__middleware);\n",
-		strings.Join(mw.Imports, "\n"), wrapperPath, mw.FnText)
-	return entryPoint, mw.ExportName, nil
-}

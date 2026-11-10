@@ -25,7 +25,7 @@ const (
 const NodeRuntime = types.Runtime("nodejs24.x")
 
 // LambdaConfig describes one function. All functions are arm64 (Graviton):
-// cheaper, better price-performance; Lambda@Edge needs x86_64.
+// cheaper, better price-performance.
 type LambdaConfig struct {
 	Project string
 	Stage   string
@@ -37,13 +37,10 @@ type LambdaConfig struct {
 	// Timeout in seconds.
 	Timeout int
 	// Handler defaults to "index.handler".
-	Handler      string
-	Tags         Tags
-	Layers       []string
-	Environment  map[string]string
-	Architecture types.Architecture
-	// Edge deploys through the us-east-1 client.
-	Edge bool
+	Handler     string
+	Tags        Tags
+	Layers      []string
+	Environment map[string]string
 }
 
 // LambdaResult is the function's ARN and what happened to it.
@@ -73,27 +70,17 @@ func sameSet(a, b []string) bool {
 	return true
 }
 
-func (c *Clients) lambdaFor(edge bool) *lambda.Client {
-	if edge {
-		return c.LambdaEdge
-	}
-	return c.Lambda
-}
-
 // EnsureLambda creates the function or updates whatever differs: code (by
 // SHA-256), architecture, memory, timeout, handler, runtime, layers,
 // environment. Tags are synced on every run.
 func (c *Clients) EnsureLambda(ctx context.Context, cfg LambdaConfig) (*LambdaResult, error) {
-	client := c.lambdaFor(cfg.Edge)
+	client := c.Lambda
 	functionName := StdName(cfg.Project, cfg.Stage, cfg.Name)
 	handler := cfg.Handler
 	if handler == "" {
 		handler = "index.handler"
 	}
-	arch := cfg.Architecture
-	if arch == "" {
-		arch = types.ArchitectureArm64
-	}
+	arch := types.ArchitectureArm64
 	env := cfg.Environment
 	if env == nil {
 		env = map[string]string{}
@@ -251,27 +238,6 @@ func (c *Clients) waitForFunctionActive(ctx context.Context, client *lambda.Clie
 	return fmt.Errorf("function %s did not become active: %s", functionName, last)
 }
 
-// PublishVersion publishes a version; Lambda@Edge needs a versioned ARN.
-func (c *Clients) PublishVersion(ctx context.Context, functionName string, edge bool) (versionArn string, err error) {
-	out, err := c.lambdaFor(edge).PublishVersion(ctx, &lambda.PublishVersionInput{FunctionName: str(functionName)})
-	if err != nil {
-		return "", err
-	}
-	return deref(out.FunctionArn), nil
-}
-
-// EnsureEdgePermission lets the CloudFront replicator read the function.
-func (c *Clients) EnsureEdgePermission(ctx context.Context, functionName string) error {
-	_, err := c.LambdaEdge.AddPermission(ctx, &lambda.AddPermissionInput{
-		FunctionName: str(functionName), StatementId: str("replicator"),
-		Action: str("lambda:GetFunction"), Principal: str("replicator.lambda.amazonaws.com"),
-	})
-	if err != nil && isConflict(err) {
-		return nil
-	}
-	return err
-}
-
 // EnsureFunctionURL gives the function a public URL with open CORS, in the
 // given invoke mode ("BUFFERED" by default).
 func (c *Clients) EnsureFunctionURL(ctx context.Context, functionName string, invokeMode types.InvokeMode) (string, error) {
@@ -336,9 +302,9 @@ func (c *Clients) AddS3LambdaPermission(ctx context.Context, functionArn, bucket
 }
 
 // DeleteLambda deletes the function; a missing one is fine.
-func (c *Clients) DeleteLambda(ctx context.Context, functionName string, edge bool) error {
+func (c *Clients) DeleteLambda(ctx context.Context, functionName string) error {
 	debugf("Deleting Lambda function: %s", functionName)
-	_, err := c.lambdaFor(edge).DeleteFunction(ctx, &lambda.DeleteFunctionInput{FunctionName: str(functionName)})
+	_, err := c.Lambda.DeleteFunction(ctx, &lambda.DeleteFunctionInput{FunctionName: str(functionName)})
 	if err != nil && isNotFound(err) {
 		return nil
 	}

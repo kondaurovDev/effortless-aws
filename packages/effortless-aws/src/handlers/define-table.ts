@@ -162,7 +162,7 @@ interface TableBuilder<
   HasFiles extends boolean = false,
   HasStream extends boolean = false,
 > {
-  /** Declare handler dependencies (tables, queues, buckets, mailers) */
+  /** Declare handler dependencies (tables, queues, buckets) */
   deps<D2 extends Record<string, AnyDepHandler>>(
     fn: () => D2
   ): TableBuilder<T, D2, P, C, HasFiles, HasStream>;

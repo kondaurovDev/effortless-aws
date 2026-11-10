@@ -1,6 +1,6 @@
 ---
 title: Effortless AWS
-description: Ship entire products on AWS serverless — API, database, website, queues, email — from TypeScript alone.
+description: Ship entire products on AWS serverless — API, database, website, queues — from TypeScript alone.
 template: splash
 ---
 
@@ -11,7 +11,7 @@ import AnimatedHero from '../../components/AnimatedHero.astro';
 
 <CardGrid>
   <Card title="Ship the whole product">
-    API, database, queues, email, website — one project, one deploy, automatic IAM wiring.
+    API, database, queues, website — one project, one deploy, automatic IAM wiring.
   </Card>
   <Card title="Deploy in seconds">
     Direct AWS API calls. No CloudFormation, no state files. Full deploy in ~5-10 seconds.
@@ -32,8 +32,6 @@ import AnimatedHero from '../../components/AnimatedHero.astro';
 | Database | `defineTable` | DynamoDB + optional stream Lambda |
 | Background jobs | `defineQueue` | SQS FIFO + consumer Lambda |
 | File storage | `defineBucket` | S3 + optional event Lambda |
-| Transactional email | `defineMailer` | SES + DKIM identity |
-| Website / SSR app | `defineApp` | CloudFront + Lambda + S3 |
 | Static site / SPA | `defineStaticSite` | CloudFront + S3 |
 
 All in the same project, all deployed with one command, all with automatic IAM wiring between them.

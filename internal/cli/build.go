@@ -72,18 +72,6 @@ dependency layer is packed too, as layer.zip.`,
 				if err != nil {
 					return fail("%s: %v", relative(projectDir, h.File), err)
 				}
-				if h.Type == discover.StaticSite {
-					code, err := build.BundleMiddleware(projectDir, h.File, runtimeDir)
-					if err != nil {
-						return fail("%s middleware: %v", h.ExportName, err)
-					}
-					path := filepath.Join(outDir, h.ExportName+".middleware.mjs")
-					if err := os.WriteFile(path, []byte(code), 0o644); err != nil {
-						return err
-					}
-					fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", h.Type, h.ExportName, formatBytes(len(code)), relative(projectDir, path))
-					continue
-				}
 				lp := layerFor(h.File)
 				result, err := build.Bundle(build.BundleInput{
 					ProjectDir: projectDir, File: h.File, ExportName: h.ExportName, Type: h.Type,

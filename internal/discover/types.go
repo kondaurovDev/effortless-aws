@@ -10,15 +10,11 @@ type HandlerType string
 
 const (
 	Table      HandlerType = "table"
-	App        HandlerType = "app"
 	StaticSite HandlerType = "staticSite"
 	Queue      HandlerType = "queue"
 	Bucket     HandlerType = "bucket"
-	Mailer     HandlerType = "mailer"
 	Cron       HandlerType = "cron"
 	API        HandlerType = "api"
-	Worker     HandlerType = "worker"
-	MCP        HandlerType = "mcp"
 )
 
 // HandlerDef describes one handler type: how it is declared in user code and
@@ -32,7 +28,7 @@ type HandlerDef struct {
 	// chain with one of them needs a Lambda.
 	HandlerProps []string
 	// WrapperFn / WrapperPath name the runtime wrapper the entry point imports;
-	// empty for types that have no Lambda of their own (app, mailer).
+	// empty for types that have no Lambda of their own (staticSite).
 	WrapperFn   string
 	WrapperPath string
 }
@@ -45,13 +41,8 @@ var Handlers = map[HandlerType]HandlerDef{
 		HandlerProps: []string{"onRecord", "onRecordBatch"},
 		WrapperFn:    "wrapTableStream", WrapperPath: "~/runtime/wrap-table-stream",
 	},
-	App: {
-		Brand: "effortless-app", DefineFn: "defineApp",
-	},
 	StaticSite: {
 		Brand: "effortless-static-site", DefineFn: "defineStaticSite",
-		HandlerProps: []string{"middleware"},
-		WrapperFn:    "wrapMiddleware", WrapperPath: "~/runtime/wrap-middleware",
 	},
 	Queue: {
 		Brand: "effortless-queue", DefineFn: "defineQueue",
@@ -63,9 +54,6 @@ var Handlers = map[HandlerType]HandlerDef{
 		HandlerProps: []string{"onObjectCreated", "onObjectRemoved"},
 		WrapperFn:    "wrapBucket", WrapperPath: "~/runtime/wrap-bucket",
 	},
-	Mailer: {
-		Brand: "effortless-mailer", DefineFn: "defineMailer",
-	},
 	Cron: {
 		Brand: "effortless-cron", DefineFn: "defineCron",
 		HandlerProps: []string{"onTick"},
@@ -76,21 +64,11 @@ var Handlers = map[HandlerType]HandlerDef{
 		HandlerProps: []string{"routes"},
 		WrapperFn:    "wrapApi", WrapperPath: "~/runtime/wrap-api",
 	},
-	Worker: {
-		Brand: "effortless-worker", DefineFn: "defineWorker",
-		HandlerProps: []string{"onMessage"},
-		WrapperFn:    "wrapWorker", WrapperPath: "~/runtime/wrap-worker",
-	},
-	MCP: {
-		Brand: "effortless-mcp", DefineFn: "defineMcp",
-		HandlerProps: []string{"tools", "resources", "prompts"},
-		WrapperFn:    "wrapMcp", WrapperPath: "~/runtime/wrap-mcp",
-	},
 }
 
 // AllTypes lists the handler types in a stable order (the order the
 // TypeScript CLI used for its reports).
-var AllTypes = []HandlerType{Table, App, StaticSite, Queue, Bucket, Mailer, API, Cron, Worker, MCP}
+var AllTypes = []HandlerType{Table, StaticSite, Queue, Bucket, API, Cron}
 
 // defineFnToType maps "defineApi" → API.
 var defineFnToType = func() map[string]HandlerType {
@@ -141,8 +119,7 @@ type ExtractedConfig struct {
 	// "lambda", "stream" and "poller". Values are JSON-shaped: string,
 	// float64, bool, nil, []any, map[string]any.
 	Config map[string]any `json:"config"`
-	// HasHandler says a Lambda is needed: a handler method or `.middleware()`
-	// is on the chain.
+	// HasHandler says a Lambda is needed: a handler method is on the chain.
 	HasHandler    bool          `json:"hasHandler"`
 	DepsKeys      []string      `json:"depsKeys"`
 	SecretEntries []SecretEntry `json:"secretEntries"`

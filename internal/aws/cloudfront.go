@@ -15,7 +15,6 @@ import (
 const (
 	// AWS managed cache policies.
 	cachingOptimizedPolicyID = "658327ea-f89d-4fab-a63d-7e88639e58f6"
-	cachingDisabledPolicyID  = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"
 	// AWS managed AllViewerExceptHostHeader origin request policy.
 	allViewerExceptHostPolicyID = "b689b0a8-53d0-40ab-baf2-68738e2966ac"
 	// AWS managed SecurityHeadersPolicy.
@@ -269,10 +268,8 @@ type DistributionInput struct {
 	OACID        string
 	Index        string
 	Tags         Tags
-	// URLRewriteFunctionArn and LambdaEdgeArn are the viewer-request hook:
-	// a CloudFront Function or a Lambda@Edge version, never both.
+	// URLRewriteFunctionArn is the viewer-request CloudFront Function.
 	URLRewriteFunctionArn string
-	LambdaEdgeArn         string
 	Aliases               []string
 	ACMCertificateArn     string
 	APIRoutes             []APIRoute
@@ -393,10 +390,7 @@ func (c *Clients) EnsureDistribution(ctx context.Context, project, stage string,
 	s3OriginDomain := in.BucketName + ".s3." + in.BucketRegion + ".amazonaws.com"
 
 	functions := noFunctions()
-	lambdas := noLambdas()
-	if in.LambdaEdgeArn != "" {
-		lambdas = &types.LambdaFunctionAssociations{Quantity: i32(1), Items: []types.LambdaFunctionAssociation{{EventType: types.EventTypeViewerRequest, LambdaFunctionARN: str(in.LambdaEdgeArn), IncludeBody: boolp(false)}}}
-	} else if in.URLRewriteFunctionArn != "" {
+	if in.URLRewriteFunctionArn != "" {
 		functions = &types.FunctionAssociations{Quantity: i32(1), Items: []types.FunctionAssociation{{FunctionARN: str(in.URLRewriteFunctionArn), EventType: types.EventTypeViewerRequest}}}
 	}
 
@@ -444,7 +438,7 @@ func (c *Clients) EnsureDistribution(ctx context.Context, project, stage string,
 		b.CachePolicyId = str(cachingOptimizedPolicyID)
 		b.ResponseHeadersPolicyId = str(securityHeadersPolicyID)
 		b.FunctionAssociations = functions
-		b.LambdaFunctionAssociations = lambdas
+		b.LambdaFunctionAssociations = noLambdas()
 		b.ForwardedValues = nil
 		b.MinTTL, b.DefaultTTL, b.MaxTTL = nil, nil, nil
 		return b
@@ -460,7 +454,7 @@ func (c *Clients) EnsureDistribution(ctx context.Context, project, stage string,
 			return nil, err
 		}
 		current := cfgOut.DistributionConfig
-		if c.distributionNeedsUpdate(current, s3OriginDomain, in, functions, lambdas, len(origins), apiItems, apiOriginIDs, errorResponses) {
+		if c.distributionNeedsUpdate(current, s3OriginDomain, in, functions, len(origins), apiItems, apiOriginIDs, errorResponses) {
 			debugf("CloudFront distribution %s config changed, updating...", existing.ID)
 			updated := *current
 			updated.Comment = str(comment)
@@ -507,7 +501,7 @@ func (c *Clients) EnsureDistribution(ctx context.Context, project, stage string,
 // distributionNeedsUpdate compares what matters between the live config
 // and the desired one.
 func (c *Clients) distributionNeedsUpdate(current *types.DistributionConfig, s3OriginDomain string, in DistributionInput,
-	functions *types.FunctionAssociations, lambdas *types.LambdaFunctionAssociations, originCount int,
+	functions *types.FunctionAssociations, originCount int,
 	apiItems []types.CacheBehavior, apiOriginIDs map[string]string, errorResponses *types.CustomErrorResponses) bool {
 	if current == nil || current.Origins == nil || len(current.Origins.Items) == 0 || current.DefaultCacheBehavior == nil {
 		return true
@@ -534,15 +528,8 @@ func (c *Clients) distributionNeedsUpdate(current *types.DistributionConfig, s3O
 	if currentFnCount != derefI32(functions.Quantity) || currentFnArn != in.URLRewriteFunctionArn {
 		return true
 	}
-	currentEdge := ""
-	currentEdgeCount := int32(0)
-	if dcb.LambdaFunctionAssociations != nil {
-		currentEdgeCount = derefI32(dcb.LambdaFunctionAssociations.Quantity)
-		if len(dcb.LambdaFunctionAssociations.Items) > 0 {
-			currentEdge = deref(dcb.LambdaFunctionAssociations.Items[0].LambdaFunctionARN)
-		}
-	}
-	if currentEdgeCount != derefI32(lambdas.Quantity) || currentEdge != in.LambdaEdgeArn {
+	// A Lambda@Edge association left by an older version is dropped.
+	if dcb.LambdaFunctionAssociations != nil && derefI32(dcb.LambdaFunctionAssociations.Quantity) > 0 {
 		return true
 	}
 	var currentAliases []string
@@ -613,99 +600,6 @@ func (c *Clients) createDistribution(ctx context.Context, cfg *types.Distributio
 		return nil, err
 	}
 	return &Distribution{ID: deref(out.Distribution.Id), Arn: deref(out.Distribution.ARN), DomainName: deref(out.Distribution.DomainName)}, nil
-}
-
-// SsrDistributionInput is an SSR app's distribution: Lambda Function URL by
-// default, S3 for the asset patterns.
-type SsrDistributionInput struct {
-	Project            string
-	Stage              string
-	HandlerName        string
-	BucketName         string
-	BucketRegion       string
-	S3OACID            string
-	LambdaOriginDomain string
-	AssetPatterns      []string
-	Tags               Tags
-	Aliases            []string
-	ACMCertificateArn  string
-	APIRoutes          []APIRoute
-	APICachePolicyID   string
-}
-
-// EnsureSsrDistribution creates or updates (always) an SSR distribution.
-func (c *Clients) EnsureSsrDistribution(ctx context.Context, project, stage string, in SsrDistributionInput) (*Distribution, error) {
-	comment := fmt.Sprintf("effortless: %s/%s/%s", in.Project, in.Stage, in.HandlerName)
-	lambdaOriginID := "Lambda-" + in.Project + "-" + in.Stage + "-" + in.HandlerName
-	s3OriginID := "S3-" + in.BucketName
-
-	apiOriginIDs, apiOriginItems := apiOrigins(in.Project, in.Stage, in.APIRoutes)
-	origins := []types.Origin{customOrigin(lambdaOriginID, in.LambdaOriginDomain), s3Origin(s3OriginID, in.BucketName, in.BucketRegion, in.S3OACID)}
-	origins = append(origins, apiOriginItems...)
-
-	defaultBehavior := &types.DefaultCacheBehavior{
-		TargetOriginId: str(lambdaOriginID), ViewerProtocolPolicy: types.ViewerProtocolPolicyRedirectToHttps,
-		AllowedMethods: allowedMethods(allMethods), Compress: boolp(true), SmoothStreaming: boolp(false),
-		CachePolicyId: str(cachingDisabledPolicyID), OriginRequestPolicyId: str(allViewerExceptHostPolicyID), ResponseHeadersPolicyId: str(securityHeadersPolicyID),
-		FunctionAssociations: noFunctions(), LambdaFunctionAssociations: noLambdas(), FieldLevelEncryptionId: str(""),
-	}
-	behaviors := apiBehaviors(in.APIRoutes, apiOriginIDs, in.APICachePolicyID)
-	for _, pattern := range in.AssetPatterns {
-		behaviors = append(behaviors, types.CacheBehavior{
-			PathPattern: str(pattern), TargetOriginId: str(s3OriginID), ViewerProtocolPolicy: types.ViewerProtocolPolicyRedirectToHttps,
-			AllowedMethods: allowedMethods(cachedMethods), Compress: boolp(true), SmoothStreaming: boolp(false),
-			CachePolicyId: str(cachingOptimizedPolicyID), ResponseHeadersPolicyId: str(securityHeadersPolicyID),
-			FunctionAssociations: noFunctions(), LambdaFunctionAssociations: noLambdas(), FieldLevelEncryptionId: str(""),
-		})
-	}
-
-	existing, err := c.FindDistributionByTags(ctx, project, stage, in.HandlerName)
-	if err != nil {
-		return nil, err
-	}
-	if existing != nil {
-		cfgOut, err := c.CloudFront.GetDistributionConfig(ctx, &cloudfront.GetDistributionConfigInput{Id: str(existing.ID)})
-		if err != nil {
-			return nil, err
-		}
-		debugf("Updating SSR CloudFront distribution %s...", existing.ID)
-		updated := *cfgOut.DistributionConfig
-		updated.Comment = str(comment)
-		updated.Origins = &types.Origins{Quantity: i32(len(origins)), Items: origins}
-		updated.DefaultCacheBehavior = defaultBehavior
-		updated.CacheBehaviors = cacheBehaviorsOf(behaviors)
-		updated.Aliases = aliasesOf(in.Aliases)
-		if cert := viewerCertificate(in.ACMCertificateArn); cert != nil {
-			updated.ViewerCertificate = cert
-		}
-		updated.DefaultRootObject = str("")
-		updated.Enabled = boolp(true)
-		updated.CustomErrorResponses = noErrorResponses()
-		if _, err := c.CloudFront.UpdateDistribution(ctx, &cloudfront.UpdateDistributionInput{Id: str(existing.ID), IfMatch: cfgOut.ETag, DistributionConfig: &updated}); err != nil {
-			return nil, err
-		}
-		if _, err := c.CloudFront.TagResource(ctx, &cloudfront.TagResourceInput{Resource: str(existing.Arn), Tags: cfTags(in.Tags)}); err != nil {
-			return nil, err
-		}
-		return existing, nil
-	}
-
-	debugf("Creating SSR CloudFront distribution (first deploy may take 5-15 minutes)...")
-	distConfig := &types.DistributionConfig{
-		CallerReference:      str(fmt.Sprintf("%s-%s-%s-%d", in.Project, in.Stage, in.HandlerName, time.Now().UnixMilli())),
-		Comment:              str(comment),
-		Origins:              &types.Origins{Quantity: i32(len(origins)), Items: origins},
-		DefaultCacheBehavior: defaultBehavior,
-		CacheBehaviors:       cacheBehaviorsOf(behaviors),
-		Aliases:              aliasesOf(in.Aliases),
-		ViewerCertificate:    viewerCertificate(in.ACMCertificateArn),
-		DefaultRootObject:    str(""),
-		Enabled:              boolp(true),
-		CustomErrorResponses: noErrorResponses(),
-		PriceClass:           types.PriceClassPriceClassAll,
-		HttpVersion:          types.HttpVersionHttp2and3,
-	}
-	return c.createDistribution(ctx, distConfig, in.Tags, in.Aliases)
 }
 
 // FindDistributionByTags is the handler's distribution, found through the

@@ -13,9 +13,6 @@ vi.mock("~aws/runtime/table-client", () => ({
 vi.mock("~aws/runtime/bucket-client", () => ({
   createBucketClient: (name: string) => ({ __mock: "bucket", name }),
 }));
-vi.mock("~aws/runtime/email-client", () => ({
-  createEmailClient: () => ({ __mock: "mailer" }),
-}));
 vi.mock("~aws/runtime/queue-client", () => ({
   createQueueClient: (name: string) => ({ __mock: "queue", name }),
 }));
@@ -73,11 +70,6 @@ describe("buildDeps", () => {
   it("builds bucket client", async () => {
     process.env = { ...originalEnv, [`${ENV_DEP_PREFIX}files`]: "bucket:my-bucket" };
     expect(await buildDeps({ files: {} })).toEqual({ files: { __mock: "bucket", name: "my-bucket" } });
-  });
-
-  it("builds mailer client", async () => {
-    process.env = { ...originalEnv, [`${ENV_DEP_PREFIX}mail`]: "mailer:ignored" };
-    expect(await buildDeps({ mail: {} })).toEqual({ mail: { __mock: "mailer" } });
   });
 
   it("builds queue client", async () => {

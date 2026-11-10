@@ -77,7 +77,7 @@ func (c *Clients) AllResourcesByTags(ctx context.Context, project, stage string)
 
 // FindHandlerResourceArns lists a handler's resources whose ARN starts with
 // the prefix, across both regions — for resources whose names cannot be
-// derived (CloudFront distributions, SES identities).
+// derived (CloudFront distributions).
 func (c *Clients) FindHandlerResourceArns(ctx context.Context, project, stage, handler, arnPrefix string) ([]string, error) {
 	resources, err := c.AllResourcesByTags(ctx, project, stage)
 	if err != nil {

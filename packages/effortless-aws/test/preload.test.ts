@@ -14,9 +14,6 @@ vi.mock("~aws/runtime/bucket-client", () => ({
   createBucketClient: (name: string) => ({ __mock: "bucket", name }),
   createBucketClientWithEntities: (name: string, config: any) => ({ __mock: "bucket-entities", name, config }),
 }));
-vi.mock("~aws/runtime/email-client", () => ({
-  createEmailClient: () => ({ __mock: "mailer" }),
-}));
 vi.mock("~aws/runtime/queue-client", () => ({
   createQueueClient: (name: string) => ({ __mock: "queue", name }),
 }));

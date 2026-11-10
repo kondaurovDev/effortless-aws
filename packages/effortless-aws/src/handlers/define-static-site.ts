@@ -1,42 +1,10 @@
-/** Any branded handler that deploys to API Gateway or S3 */
+/** Any branded handler a route can point to: an API or a bucket */
 type AnyRoutableHandler = { readonly __brand: string };
 
-/** Simplified request object passed to middleware */
-export type MiddlewareRequest = {
-  uri: string;
-  method: string;
-  querystring: string;
-  headers: Record<string, string>;
-  cookies: Record<string, string>;
-};
-
-/** Redirect the user to another URL */
-export type MiddlewareRedirect = {
-  redirect: string;
-  status?: 301 | 302 | 307 | 308;
-};
-
-/** Deny access with a 403 status */
-export type MiddlewareDeny = {
-  status: 403;
-  body?: string;
-};
-
-/** Middleware return type: redirect, deny, or void (continue serving) */
-export type MiddlewareResult = MiddlewareRedirect | MiddlewareDeny | void;
-
-/** Function that runs before serving static files via Lambda@Edge */
-export type MiddlewareHandler = (
-  request: MiddlewareRequest
-) => Promise<MiddlewareResult> | MiddlewareResult;
-
-/** SEO options for auto-generating sitemap.xml, robots.txt, and submitting to Google Indexing API */
+/** SEO options for auto-generating sitemap.xml and robots.txt */
 export type StaticSiteSeo = {
   /** Sitemap filename (e.g. "sitemap.xml", "sitemap-v2.xml") */
   sitemap: string;
-  /** Path to Google service account JSON key file for Indexing API batch submission.
-   * Requires adding the service account email as an owner in Google Search Console. */
-  googleIndexing?: string;
 };
 
 /**
@@ -57,7 +25,7 @@ export type StaticSiteConfig = {
   errorPage?: string;
   /** Custom domain name. Accepts a string (same domain for all stages) or a Record mapping stage names to domains (e.g., `{ prod: "example.com", dev: "dev.example.com" }`). Requires an ACM certificate in us-east-1. If the cert also covers www, a 301 redirect from www to non-www is set up automatically. */
   domain?: string | Record<string, string>;
-  /** SEO: auto-generate sitemap.xml and robots.txt at deploy time, optionally submit URLs to Google Indexing API */
+  /** SEO: auto-generate sitemap.xml and robots.txt at deploy time */
   seo?: StaticSiteSeo;
 };
 
@@ -76,29 +44,26 @@ export type StaticSiteHandler = {
   readonly __brand: "effortless-static-site";
   readonly __spec: StaticSiteConfig;
   readonly routes: StaticSiteRouteEntry[];
-  readonly middleware?: MiddlewareHandler;
 };
 
 /** Builder for configuring a static site before calling `.build()` */
 export type StaticSiteBuilder = {
   route(pattern: string, origin: AnyRoutableHandler, opts?: { access?: "private" | "public" }): StaticSiteBuilder;
-  middleware(fn: MiddlewareHandler): StaticSiteBuilder;
   build(): StaticSiteHandler;
 };
 
 /**
  * Deploy a static site via S3 + CloudFront CDN, with optional API and bucket route overrides.
  *
- * @see {@link https://effortless-aws.website/use-cases/web-app | Web app guide}
+ * @see {@link https://effortless-aws.website/definitions/#definestaticsite | defineStaticSite reference}
  *
  * @param options - Static site configuration: directory, optional SPA mode, build command, domain
- * @returns Builder with `.route()`, `.middleware()`, and `.build()` methods
+ * @returns Builder with `.route()` and `.build()` methods
  */
 export function defineStaticSite(options: StaticSiteConfig): StaticSiteBuilder {
   const state = {
     spec: { ...options },
     routes: [] as StaticSiteRouteEntry[],
-    middleware: undefined as MiddlewareHandler | undefined,
   };
 
   const builder = {
@@ -106,16 +71,11 @@ export function defineStaticSite(options: StaticSiteConfig): StaticSiteBuilder {
       state.routes.push({ pattern, origin, ...(opts?.access ? { access: opts.access } : {}) });
       return builder;
     },
-    middleware(fn: MiddlewareHandler) {
-      state.middleware = fn;
-      return builder;
-    },
     build(): StaticSiteHandler {
       return {
         __brand: "effortless-static-site",
         __spec: state.spec,
         routes: state.routes,
-        ...(state.middleware ? { middleware: state.middleware } : {}),
       };
     },
   };

@@ -27,7 +27,7 @@ Serverless removes that overhead. You can go from idea to deployed product witho
 - Need a database? Define a table, deploy. It's provisioned.
 - Need background processing? Define a queue consumer, deploy. It's wired.
 
-Every resource is created on demand, scales independently, and costs nothing at rest. This is what makes it possible to ship an entire product — API, database, website, queues, email — in a single deploy.
+Every resource is created on demand, scales independently, and costs nothing at rest. This is what makes it possible to ship an entire product — API, database, website, queues — in a single deploy.
 
 ## Why AWS
 
@@ -40,7 +40,6 @@ All major clouds have serverless offerings. Effortless builds on AWS because it 
 | Database | DynamoDB | Per-request | 25 GB storage |
 | Message queues | SQS FIFO | Per-message | 1M requests/month |
 | File storage | S3 | Per-request + per-GB | 5 GB storage |
-| Email | SES | Per-email | 62,000 emails/month |
 | CDN | CloudFront | Per-request + per-GB | 1 TB transfer/month |
 | Secrets | SSM Parameter Store | Free (standard) | Unlimited |
 
@@ -48,7 +47,7 @@ All major clouds have serverless offerings. Effortless builds on AWS because it 
 
 ### Complete serverless stack
 
-AWS is the only platform where compute, database, queues, storage, email, and CDN are all first-party serverless services under one account, one SDK, one billing.
+AWS is the only platform where compute, database, queues, storage, and CDN are all first-party serverless services under one account, one SDK, one billing.
 
 - **Vercel / Cloudflare** — great for compute, but you need external services for databases, queues, and email.
 - **GCP** — has Cloud Functions and Firestore, but the ecosystem is fragmented across Cloud Run, Cloud Functions, and App Engine. Cloud Functions 2nd gen requires container builds (1–3 min deploys).
@@ -119,7 +118,7 @@ AWS has the deepest serverless ecosystem, which is why Effortless builds on it. 
 
 ### CloudFront + S3
 
-[CloudFront](https://aws.amazon.com/cloudfront/) is a global CDN used by `defineApp` and `defineStaticSite`.
+[CloudFront](https://aws.amazon.com/cloudfront/) is a global CDN used by `defineStaticSite`.
 
 - 450+ edge locations globally
 - S3 bucket is private — accessed only through CloudFront Origin Access Control

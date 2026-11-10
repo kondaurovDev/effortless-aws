@@ -186,7 +186,7 @@ interface ApiBuilder<
   HasFiles extends boolean = false,
   A = undefined,
 > {
-  /** Declare handler dependencies (tables, queues, buckets, mailers) */
+  /** Declare handler dependencies (tables, queues, buckets) */
   deps<D2 extends Record<string, AnyDepHandler>>(
     fn: () => D2
   ): ApiBuilder<D2, P, C, ST, HasFiles, A>;

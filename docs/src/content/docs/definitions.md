@@ -13,16 +13,12 @@ Most definitions return a **fluent builder**. You chain calls like `.deps(...)`,
 |---|---|
 | [defineApi](#defineapi) | HTTP API with routes |
 | [defineTable](#definetable) | DynamoDB table with optional stream processing |
-| [defineApp](#defineapp) | SSR app with CloudFront |
 | [defineStaticSite](#definestaticsite) | Static site with CloudFront |
 | [defineQueue](#definequeue) | SQS FIFO queue with message processing |
 | [defineCron](#definecron) | Scheduled Lambda (cron / rate) |
 | [defineBucket](#definebucket) | S3 bucket with optional event handlers |
-| [defineWorker](#defineworker) | Long-running Fargate worker with an SQS queue |
-| [defineMailer](#definemailer) | SES email identity for sending emails |
-| [defineMcp](#definemcp) | MCP server with tools, resources, and prompts |
 
-Resource-only definitions are useful when you need the infrastructure but handle it from elsewhere. A `defineTable` without stream callbacks creates a DynamoDB table, a `defineBucket` without event callbacks creates an S3 bucket, and a `defineMailer` creates an SES email identity — all referenceable via `deps`:
+Resource-only definitions are useful when you need the infrastructure but handle it from elsewhere. A `defineTable` without stream callbacks creates a DynamoDB table, and a `defineBucket` without event callbacks creates an S3 bucket — both referenceable via `deps`:
 
 ```typescript
 // Just a table — no Lambda, no stream
@@ -95,23 +91,23 @@ export const orders = defineTable<Order>()
 
 ## Shared builder methods
 
-These methods are available on every Lambda-backed handler (`defineApi`, `defineTable`, `defineQueue`, `defineBucket`, `defineCron`, `defineMcp`, `defineWorker`). They're chainable and return the builder so you can keep composing.
+These methods are available on every Lambda-backed handler (`defineApi`, `defineTable`, `defineQueue`, `defineBucket`, `defineCron`). They're chainable and return the builder so you can keep composing.
 
 ### `.deps(fn)`
 
-Declare dependencies on other handlers (tables, buckets, queues, mailers, workers). The framework auto-wires environment variables, IAM permissions, and injects typed clients at runtime — `TableClient<T>` for tables, `BucketClient` for buckets, `EmailClient` for mailers, `QueueClient<T>` for queues, `WorkerClient<T>` for workers.
+Declare dependencies on other handlers (tables, buckets, queues). The framework auto-wires environment variables, IAM permissions, and injects typed clients at runtime — `TableClient<T>` for tables, `BucketClient` for buckets, `QueueClient<T>` for queues.
 
 **Deps are available in `.setup(...)` only** — wire them into the setup return to use in callbacks.
 
 ```typescript
 import { orders } from "./orders.js";
 import { uploads } from "./uploads.js";
-import { mailer } from "./mailer.js";
+import { jobs } from "./jobs.js";
 
-.deps(() => ({ orders, uploads, mailer }))
+.deps(() => ({ orders, uploads, jobs }))
 // → deps.orders is TableClient<Order>
 // → deps.uploads is BucketClient
-// → deps.mailer is EmailClient
+// → deps.jobs is QueueClient<Job>
 ```
 
 ### `.config(fn)`
@@ -166,11 +162,10 @@ The factory receives `{ deps?, config?, files? }` depending on what you've decla
 
 ### `.onError(fn)`
 
-Runs when a handler callback throws. Receives `{ error, ...setupReturn }` (plus type-specific extras like `req` for APIs, `toolName` for MCP, `msg` + `retryCount` for workers).
+Runs when a handler callback throws. Receives `{ error, ...setupReturn }` (plus type-specific extras like `req` for APIs).
 
 - **HTTP (`defineApi`)**: return an `HttpResponse` to shape the error response.
 - **Stream / queue / bucket / cron**: defaults to `console.error` if omitted.
-- **Worker (`defineWorker`)**: return `"retry"` (default) or `"delete"` to control SQS redelivery.
 
 ```typescript
 .onError(({ error, req, fail }) => {
@@ -215,7 +210,7 @@ The freeze between steps 2 and 3 is the key insight: `onCleanup` runs at the end
 
 ### `.auth<A>(fn)` — HTTP only
 
-Available on `defineApi` and `defineMcp`. Configures session-based authentication. The factory receives `{ deps?, config? }` and returns `AuthOptions<A>`.
+Available on `defineApi`. Configures session-based authentication. The factory receives `{ deps?, config? }` and returns `AuthOptions<A>`.
 
 See [defineApi → Authentication](#authentication) for a full example.
 
@@ -349,7 +344,7 @@ Dependencies are auto-wired: the framework sets environment variables, IAM permi
 - **Single Lambda** — shared cold start, deps, and setup across all routes. One function to deploy and keep warm.
 - **Built-in CORS** — permissive CORS headers configured automatically on the Function URL.
 - **Cold start optimization** — the `setup` factory runs once on cold start and is cached across invocations.
-- **Typed dependencies** — `deps` provides typed `TableClient<T>`, `BucketClient`, and `EmailClient` instances with auto-wired IAM permissions.
+- **Typed dependencies** — `deps` provides typed `TableClient<T>`, `BucketClient`, and `QueueClient<T>` instances with auto-wired IAM permissions.
 - **Auto-infrastructure** — Lambda, Function URL, and IAM permissions are created on deploy.
 
 ---
@@ -610,70 +605,11 @@ export const users = defineTable<User>().build();
 
 ---
 
-## defineApp
-
-Creates: CloudFront distribution + Lambda Function URL + S3 bucket for deploying SSR frameworks.
-
-`defineApp` is a **curried factory**: call `defineApp()` (no args) to get the config function, then pass your options. This matches `defineMailer` and keeps the deploy-time extraction consistent.
-
-```typescript
-import { defineApp } from "effortless-aws";
-
-export const app = defineApp()({
-  // Required
-  server: ".output/server",     // directory with Lambda server handler
-  assets: ".output/public",     // directory with static assets for S3
-
-  // Optional
-  path: "/",                    // base URL path (default: "/")
-  build: "nuxt build",          // shell command to run before deploy
-  domain: "app.example.com",    // string, or stage-keyed record
-  routes: { "/api/*": api },    // CloudFront overrides forwarded to a defineApi handler
-  lambda: { memory: 1024, timeout: "30s" },
-});
-```
-
-### Options
-
-| Option | Type | Description |
-|---|---|---|
-| `server` | `string` | Directory containing the Lambda server handler (`index.mjs`/`index.js` exporting `handler`). |
-| `assets` | `string` | Directory containing static assets for S3. |
-| `path` | `string?` | Base URL path. Default: `"/"`. |
-| `build` | `string?` | Shell command to run before deploy (e.g. `"nuxt build"`). |
-| `domain` | `string \| Record<string, string>` | Custom domain (string, or stage-keyed record like `{ prod: "app.example.com" }`). |
-| `routes` | `Record<string, Handler>` | CloudFront path overrides forwarded to API Gateway / another handler. |
-| `lambda` | `{ memory?, timeout?, permissions?, logLevel? }` | Lambda function settings. |
-
-The `server` directory must contain an `index.mjs` (or `index.js`) that exports a `handler` function — this is the standard output of frameworks like Nuxt (`NITRO_PRESET=aws-lambda`) and Astro SSR.
-
-Static assets from `assets` are uploaded to S3 and served via CloudFront with `CachingOptimized`. All other requests go to the Lambda Function URL with `CachingDisabled`.
-
-```typescript
-export const app = defineApp()({
-  server: ".output/server",
-  assets: ".output/public",
-  build: "nuxt build",
-  domain: "app.example.com",
-});
-```
-
-**Built-in best practices**:
-- **Lambda Function URL** — no API Gateway overhead (~20-50ms latency saved), secured with AWS_IAM + CloudFront OAC.
-- **Auto-detected cache behaviors** — static asset patterns (directories and files in `assets`) are auto-detected and routed to S3 with immutable caching.
-- **CloudFront CDN** — global edge distribution for both static assets and SSR responses.
-- **Custom domain** — string or stage-keyed record (`{ prod: "app.example.com" }`). ACM certificate in us-east-1 is auto-discovered.
-- **Auto-infrastructure** — Lambda, Function URL, S3 bucket, CloudFront distribution, OAC, IAM role, and bucket policy are all created on deploy.
-
-For static-only sites (no SSR), use [defineStaticSite](#definestaticsite) instead.
-
----
-
 ## defineStaticSite
 
-Creates: S3 bucket + CloudFront distribution + Origin Access Control + CloudFront Function (viewer request) + optional Lambda@Edge (middleware).
+Creates: S3 bucket + CloudFront distribution + Origin Access Control + CloudFront Function (viewer request).
 
-`defineStaticSite` is a builder — chain `.route(...)`, `.middleware(...)`, then `.build()` to finalize.
+`defineStaticSite` is a builder — chain `.route(...)` as needed, then `.build()` to finalize.
 
 ```typescript
 export const docs = defineStaticSite({
@@ -687,11 +623,9 @@ export const docs = defineStaticSite({
   domain: "example.com",       // custom domain (string or stage-keyed record)
   seo: {
     sitemap: "sitemap.xml",
-    googleIndexing: "~/google-service-account.json",
   },
 })
   .route("/api/*", api)        // CloudFront cache behavior proxied to a defineApi handler
-  .middleware(async (req) => { /* ... */ })
   .build();
 ```
 
@@ -744,72 +678,6 @@ Before using `domain`, create an ACM certificate in the **us-east-1** region tha
 Having both `example.com` and `www.example.com` serve the same content creates duplicate content issues for search engines. Effortless handles this automatically — when your ACM certificate covers `www`, a 301 redirect is set up so search engines index only the non-www version.
 :::
 
-### `.middleware(fn)` — Lambda@Edge
-
-Add `.middleware(...)` to run custom Node.js code before CloudFront serves any page. Use it for authentication, access control, or redirects.
-
-```typescript
-export const admin = defineStaticSite({
-  dir: "admin/dist",
-  domain: "admin.example.com",
-})
-  .middleware(async (request) => {
-    if (!request.cookies.session) {
-      return { redirect: "https://example.com/login" };
-    }
-    // return void → serve the page normally
-  })
-  .build();
-```
-
-The middleware function receives a simplified request object:
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `uri` | `string` | Request path (e.g. `/admin/users`) |
-| `method` | `string` | HTTP method (`GET`, `POST`, etc.) |
-| `querystring` | `string` | Raw query string |
-| `headers` | `Record<string, string>` | Flattened request headers |
-| `cookies` | `Record<string, string>` | Parsed cookies |
-
-Return values control what happens next:
-
-| Return | Effect |
-|--------|--------|
-| `void` / `undefined` | Continue serving — the static file is returned normally |
-| `{ redirect: string, status?: 301 \| 302 \| 307 \| 308 }` | Redirect to another URL (default: 302) |
-| `{ status: 403, body?: string }` | Block access with a 403 Forbidden response |
-
-When middleware is present, it replaces the default CloudFront Function — the middleware handles both your custom logic **and** URL rewriting (`/path/` → `/path/index.html`) automatically.
-
-:::note[Lambda@Edge constraints]
-Middleware runs as Lambda@Edge on the `viewer-request` event. It has full Node.js runtime access (JWT validation, crypto, network calls), but with some constraints: deployed to **us-east-1** only (CloudFront replicates globally), **no environment variables** (so `deps` and `config` are not available), **x86_64** architecture, 128 MB memory, and 5-second timeout.
-:::
-
-:::tip[Separate domains for public and protected content]
-Each `defineStaticSite` creates its own CloudFront distribution, so you can use different configurations for public and protected content:
-
-```typescript
-// Public landing — no middleware, just CDN
-export const landing = defineStaticSite({
-  dir: "landing/dist",
-  domain: "example.com",
-}).build();
-
-// Protected admin — with auth middleware
-export const admin = defineStaticSite({
-  dir: "admin/dist",
-  domain: "admin.example.com",
-})
-  .middleware(async (request) => {
-    if (!request.cookies.session) {
-      return { redirect: "https://example.com/login" };
-    }
-  })
-  .build();
-```
-:::
-
 ### `.route(pattern, origin, opts?)` — API proxy
 
 Forward specific URL patterns to your `defineApi` handler instead of S3. This eliminates CORS by serving frontend and API from the same domain.
@@ -843,9 +711,9 @@ export const docs = defineStaticSite({
 
 For SPA sites (`errorPage` === `index`), error pages are not used — all paths route to `index.html`.
 
-### SEO — sitemap, robots.txt, Google Indexing
+### SEO — sitemap, robots.txt
 
-Add `seo` to auto-generate `sitemap.xml` and `robots.txt` at deploy time, and optionally submit pages to the Google Indexing API for faster crawling.
+Add `seo` to auto-generate `sitemap.xml` and `robots.txt` at deploy time.
 
 ```typescript
 export const docs = defineStaticSite({
@@ -864,32 +732,6 @@ On every deploy, Effortless:
 
 URL paths are normalized: `about/index.html` becomes `https://example.com/about/`, `page.html` stays as `https://example.com/page.html`.
 
-#### Google Indexing API
-
-Google can take days or weeks to discover new pages. The [Indexing API](https://developers.google.com/search/apis/indexing-api/v3/quickstart) lets you notify Google immediately when pages are published.
-
-```typescript
-export const docs = defineStaticSite({
-  dir: "dist",
-  domain: "example.com",
-  seo: {
-    sitemap: "sitemap.xml",
-    googleIndexing: "~/google-service-account.json",
-  },
-}).build();
-```
-
-On deploy, Effortless submits all page URLs via the Indexing API. Already-submitted URLs are tracked in S3 and skipped on subsequent deploys — only new pages are submitted.
-
-**Setup:**
-1. Create a [Google Cloud service account](https://console.cloud.google.com/iam-admin/serviceaccounts) and download the JSON key
-2. In [Google Search Console](https://search.google.com/search-console), add the service account email as an **Owner** (Settings → Users and permissions)
-3. Set `googleIndexing` to the path of your JSON key file (relative to project root, or `~/` for home directory)
-
-:::note[Google Indexing API quota]
-Google allows up to 200 URL notifications per day. If your site has more than 200 pages, Effortless submits the first 200 and picks up the rest on the next deploy.
-:::
-
 **Built-in best practices**:
 - **URL rewriting** — automatically resolves `/path/` to `/path/index.html` via CloudFront Function.
 - **SPA support** — when `errorPage === index`, missing paths return `index.html` with HTTP 200 for client-side routing.
@@ -898,10 +740,9 @@ Google allows up to 200 URL notifications per day. If your site has more than 20
 - **API route proxying** — use `.route(pattern, api)` to forward path patterns to a `defineApi` handler, eliminating CORS for same-domain frontend + API setups.
 - **Global distribution** — served via CloudFront edge locations worldwide.
 - **Custom domains** — set `domain` for a custom domain with automatic ACM certificate lookup and optional www→non-www redirect.
-- **Edge middleware** — add `.middleware(...)` for auth checks, redirects, or access control via Lambda@Edge. Full Node.js runtime at the edge — JWT validation, cookie checks, custom logic.
-- **SEO automation** — auto-generate `sitemap.xml` and `robots.txt` at deploy time, submit new pages to Google Indexing API.
+- **SEO automation** — auto-generate `sitemap.xml` and `robots.txt` at deploy time.
 - **Orphan cleanup** — when CloudFront Functions become unused (e.g. after config changes), they are automatically deleted on the next deploy.
-- **Auto-infrastructure** — S3 bucket, CloudFront distribution, Origin Access Control, CloudFront Function (or Lambda@Edge), cache invalidation, and SSL certificate configuration on deploy.
+- **Auto-infrastructure** — S3 bucket, CloudFront distribution, Origin Access Control, CloudFront Function, cache invalidation, and SSL certificate configuration on deploy.
 
 ---
 
@@ -1065,7 +906,7 @@ export const cleanup = defineCron({ schedule: "rate(2 hours)" })
 
 | Method | Description |
 |--------|-------------|
-| `.deps(() => ({ ... }))` | Declare dependencies (tables, queues, buckets, mailers) |
+| `.deps(() => ({ ... }))` | Declare dependencies (tables, queues, buckets) |
 | `.config(({ defineSecret }) => ({ ... }))` | Declare SSM secrets |
 | `.include("glob")` | Include static files in Lambda bundle. Chainable. |
 | `.setup({ memory, timeout, ... })` | Configure Lambda settings only |
@@ -1298,200 +1139,3 @@ export const api = defineApi({ basePath: "/uploads" })
 - **Cold start optimization** — the `setup` factory runs once and is cached across invocations. Receives `bucket` (self-client) alongside `deps` and `config`.
 - **Error isolation** — each S3 event record is processed individually. If one fails, the error is logged and the remaining records continue processing.
 - **Auto-infrastructure** — S3 bucket, Lambda, S3 event notifications, and IAM permissions are all created on deploy from this single definition.
-
----
-
-## defineWorker
-
-Creates: Fargate container + SQS queue + IAM permissions
-
-A **long-running Fargate container** with an SQS queue. The worker stays alive while processing messages and shuts down after an idle timeout. Other handlers send messages to the worker via `deps.worker.send(msg)`.
-
-### Options
-
-| Option | Type | Description |
-|---|---|---|
-| `size` | `FargateSize?` | `"0.25vCPU-512mb"` → `"4vCPU-8gb"`. Default: `"0.5vCPU-1gb"`. |
-| `idleTimeout` | `Duration?` | Shutdown after idle. Default: `"5m"`. |
-| `concurrency` | `number?` | Max messages processed in parallel (1–10). Default: 1. |
-
-### Builder chain
-
-```typescript
-type Job = { type: "export"; userId: string };
-
-export const worker = defineWorker<Job>({ size: "1vCPU-2gb", concurrency: 5 })
-  .deps(() => ({ orders }))
-  .config(({ defineSecret }) => ({ apiKey: defineSecret() }))
-  .include("glob")
-  .setup(async ({ deps, config, files }) => ({ db: deps.orders, key: config.apiKey }))
-  .onError(({ error, msg, retryCount }) => (retryCount > 3 ? "delete" : "retry"))
-  .onCleanup(() => { /* flush */ })
-  .onMessage(async (msg, { db, key }) => {
-    await processJob(msg, db, key);
-  });
-```
-
-`.onError` can return `"retry"` (default) or `"delete"` to control redelivery.
-
-**Built-in best practices**:
-- **Long-running** — stays alive as long as messages arrive, reusing connections, clients, and caches.
-- **Auto-scale to zero** — shuts down after `idleTimeout` with no messages.
-- **SQS-backed** — reliable delivery, visibility timeout, and retries. The queue is a first-class `deps` target.
-- **Auto-infrastructure** — Fargate task definition + service, SQS queue, IAM role, and CloudWatch log group are all created on deploy.
-
----
-
-## defineMailer
-
-Creates: SES Email Identity (domain verification + DKIM)
-
-`defineMailer` is a **resource-only, curried factory** — call `defineMailer()` to get the config function, then pass your options. It doesn't create a Lambda function; it sets up an SES email identity for a domain and provides a typed `EmailClient` to other handlers via `deps`.
-
-```typescript
-export const mailer = defineMailer()({ domain: "myapp.com" });
-```
-
-On first deploy, DKIM DNS records are printed to the console. Add them to your DNS provider to verify the domain. Subsequent deploys check verification status and skip if already verified.
-
-### Using from other handlers
-
-Import the mailer and add it to `deps`. The framework injects a typed `EmailClient` with SES send permissions auto-wired.
-
-```typescript
-import { defineApi } from "effortless-aws";
-import { mailer } from "./mailer.js";
-
-export const api = defineApi({ basePath: "/welcome" })
-  .deps(() => ({ mailer }))
-  .setup(({ deps }) => ({ mailer: deps.mailer }))
-  .post({ path: "/send" }, async ({ req, mailer, ok }) => {
-    await mailer.send({
-      from: "hello@myapp.com",
-      to: (req.body as { email: string }).email,
-      subject: "Welcome!",
-      html: "<h1>Welcome aboard!</h1>",
-    });
-    return ok({ sent: true });
-  });
-```
-
-### EmailClient
-
-The `EmailClient` injected via `deps` has a single method:
-
-```typescript
-EmailClient
-  send(opts: SendEmailOptions): Promise<void>
-```
-
-**send** — send an email via SES. At least one of `html` or `text` is required.
-
-```typescript
-await deps.mailer.send({
-  from: "hello@myapp.com",       // must be on a verified domain
-  to: "user@example.com",        // string or string[]
-  subject: "Hello!",
-  html: "<h1>Hi!</h1>",          // HTML body
-  text: "Hi!",                   // plain text fallback (optional when html is set)
-});
-```
-
-Multiple recipients:
-
-```typescript
-await deps.mailer.send({
-  from: "team@myapp.com",
-  to: ["alice@example.com", "bob@example.com"],
-  subject: "Team update",
-  text: "New release is out!",
-});
-```
-
-**Built-in best practices**:
-- **Resource-only** — no Lambda is created. The mailer is purely an SES identity + typed client for `deps`.
-- **DKIM verification** — on first deploy, RSA 2048-bit DKIM signing is configured automatically. DNS records are printed to the console.
-- **Typed client** — `deps.mailer` is an `EmailClient` with a typed `send()` method. At least one of `html` or `text` is required at compile time.
-- **Lazy SDK init** — the SES client is created on first `send()` call, not on cold start. Zero overhead if the email path is not hit.
-- **Auto-IAM** — the dependent Lambda gets `ses:SendEmail` and `ses:SendRawEmail` permissions automatically.
-- **Cleanup** — `eff cleanup` removes SES identities along with all other resources.
-
----
-
-## defineMcp
-
-Creates: Lambda + Function URL implementing the Model Context Protocol (Streamable HTTP).
-
-`defineMcp` exposes **tools**, **resources**, and **prompts** to MCP-compatible clients (Claude, ChatGPT, Cursor, etc.). Each is registered individually via `.tool(def, handler)`, `.resource(def, handler)`, `.prompt(def, handler)` — all chainable and repeatable.
-
-### Options
-
-| Option | Type | Description |
-|---|---|---|
-| `name` | `string` | **Required.** Server name (used in server info). |
-| `version` | `string?` | Default: `"1.0.0"`. |
-| `instructions` | `string?` | Sent to clients in `initialize` as system prompt context. |
-
-### Builder chain
-
-```typescript
-export const mcp = defineMcp({ name: "crm", instructions: "Contacts CRM." })
-  .deps(() => ({ contacts }))
-  .config(({ defineSecret }) => ({ token: defineSecret({ generate: "hex:32" }) }))
-  .include("glob")
-  .auth<{ role: string }>(({ config }) => ({
-    secret: config.token,
-    apiToken: { verify: (t) => (t === config.token ? { role: "client" } : null) },
-  }))
-  .setup(({ deps }) => ({ db: deps.contacts }), { memory: 512 })
-  .tool({ name: "say_hello", description: "...", input: { /* JSON Schema */ } }, async (input) => ({
-    content: [{ type: "text", text: `Hello, ${input.name}!` }],
-  }))
-  .resource({ uri: "resource://contacts/{id}", name: "Contact" }, async (params, { db }) => {
-    const item = await db.get({ pk: params.id, sk: "profile" });
-    return { uri: `resource://contacts/${params.id}`, text: JSON.stringify(item?.data) };
-  })
-  .prompt({ name: "outreach", arguments: [{ name: "contactId", required: true }] }, async (args, { db }) => {
-    const item = await db.get({ pk: args.contactId, sk: "profile" });
-    return `Draft a short outreach email for:\n${JSON.stringify(item?.data)}`;
-  });
-```
-
-### `.tool(def, handler)`
-
-| Field | Type | Description |
-|---|---|---|
-| `name` | `string` | Tool name. |
-| `description` | `string` | What the tool does (model reads this). |
-| `input` | `StandardJSONSchemaV1 \| McpInputSchema` | Input schema (Zod `z.object(...)` or raw JSON Schema). |
-
-Handler returns `McpToolResult`: `{ content: McpToolContent[], isError?: boolean }`.
-
-### `.resource(def, handler)`
-
-| Field | Type | Description |
-|---|---|---|
-| `uri` | `string` | Resource URI or URI template (e.g. `"resource://contacts/{id}"`). |
-| `name` | `string` | Human-readable name. |
-| `description` | `string?` | Optional description. |
-| `mimeType` | `string?` | Optional MIME type. |
-| `params` | `StandardSchemaV1?` | Validator for URI template params (typed `params` in handler). |
-
-Handler returns `McpResourceContent` (single) or `McpResourceContent[]`. Plain data is auto-wrapped.
-
-### `.prompt(def, handler)`
-
-| Field | Type | Description |
-|---|---|---|
-| `name` | `string` | Prompt name. |
-| `description` | `string?` | Human-readable description. |
-| `args` | `StandardSchemaV1 \| McpPromptArgument[] \| undefined` | Args schema (typed) or untyped list. |
-
-Handler returns a `string` (auto-wrapped as a user message) or a full `McpPromptResult`.
-
-**Built-in best practices**:
-- **Streamable HTTP transport** — JSON-RPC over HTTP POST, per the MCP 2025-03-26 spec.
-- **Singular registration** — `.tool(...)`, `.resource(...)`, `.prompt(...)` can be called in any order, any number of times, all chainable.
-- **Typed schemas** — Standard Schema (Zod, Valibot, Arktype) for inputs, resource params, and prompt args. Falls back to raw JSON Schema for tools.
-- **Auth** — `.auth(fn)` with Bearer token (`apiToken`) or session cookie, same pattern as `defineApi`.
-- **Auto-infrastructure** — Lambda, Function URL, IAM role on deploy.

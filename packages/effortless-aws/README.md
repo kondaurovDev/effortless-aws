@@ -37,7 +37,7 @@ From the example above, `eff deploy` will:
 - **Wire IAM permissions** so the API can read/write the table — from `.deps(() => ({ db }))`
 - **Type everything** — `deps.db.get()` returns `Order`, no casts, no `as any`
 
-The same principle works for S3 buckets, SQS queues, SES email, static sites, SSR apps, cron jobs — define a handler, the infrastructure follows.
+The same principle works for S3 buckets, SQS queues, static sites, cron jobs — define a handler, the infrastructure follows.
 
 ## Documentation
 

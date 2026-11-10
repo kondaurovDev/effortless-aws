@@ -19,28 +19,18 @@ import (
 // inferHandlerType guesses a handler's type from its tagged resources.
 func inferHandlerType(resources []aws.TaggedResource) discover.HandlerType {
 	kinds := map[string]bool{}
-	site := false
 	for _, r := range resources {
 		kinds[aws.ResourceTypeFromArn(r.Arn)] = true
-		if strings.Contains(r.Arn, "-site") {
-			site = true
-		}
 	}
 	switch {
 	case kinds["dynamodb"]:
 		return discover.Table
-	case kinds["ecs"]:
-		return discover.Worker
 	case kinds["scheduler"]:
 		return discover.Cron
-	case kinds["cloudfront-distribution"] && site:
-		return discover.StaticSite
 	case kinds["cloudfront-distribution"]:
-		return discover.App
+		return discover.StaticSite
 	case kinds["sqs"]:
 		return discover.Queue
-	case kinds["ses"]:
-		return discover.Mailer
 	case kinds["s3-bucket"]:
 		return discover.Bucket
 	case kinds["lambda"]:
@@ -53,7 +43,7 @@ func inferHandlerType(resources []aws.TaggedResource) discover.HandlerType {
 // type to count as deployed; when it is gone, the rest is stale.
 var primaryResource = map[discover.HandlerType]string{
 	discover.Table: "lambda", discover.API: "lambda", discover.Cron: "lambda", discover.Queue: "lambda", discover.Bucket: "lambda",
-	discover.Mailer: "ses", discover.StaticSite: "cloudfront-distribution", discover.App: "lambda", discover.Worker: "ecs", discover.MCP: "lambda",
+	discover.StaticSite: "cloudfront-distribution",
 }
 
 type cleanupTarget struct {
@@ -72,17 +62,12 @@ type cleanupPlan struct {
 	handlers       []cleanupTarget
 	staleResources []staleResource
 	staleLayers    []aws.LayerVersion
-	skipShared     bool
 }
 
 func (p *cleanupPlan) total() int {
 	n := len(p.staleResources) + len(p.staleLayers)
 	for _, h := range p.handlers {
-		for _, spec := range deploy.Resources[h.typ] {
-			if !(p.skipShared && spec.Shared) {
-				n++
-			}
-		}
+		n += len(deploy.Resources[h.typ])
 	}
 	return n
 }
@@ -128,7 +113,7 @@ func planCleanup(ctx context.Context, clients *aws.Clients, p *projectContext, h
 	}
 	sort.Strings(names)
 
-	plan := &cleanupPlan{skipShared: !all}
+	plan := &cleanupPlan{}
 	switch {
 	case stale:
 		if len(p.patterns) == 0 {
@@ -294,7 +279,7 @@ is shown first; --dry-run stops there, --yes skips the confirmation.`,
 				fmt.Fprintf(cmd.ErrOrStderr(), "  %s %s %s: %v\n", dim("skip"), label, name, err)
 			}
 			for _, h := range plan.handlers {
-				deploy.DeleteHandlerResources(ctx, clients, h.typ, nameCtx(h.name), plan.skipShared, onError)
+				deploy.DeleteHandlerResources(ctx, clients, h.typ, nameCtx(h.name), onError)
 			}
 			for _, sr := range plan.staleResources {
 				if err := sr.spec.Delete(ctx, clients, nameCtx(sr.handler)); err != nil {

@@ -126,12 +126,6 @@ func (c *Clients) EnsureStandardQueue(ctx context.Context, name string, tags Tag
 	return c.ensureQueue(ctx, name, map[string]string{}, tags)
 }
 
-// EnsureStandardQueueWith is a plain queue with attributes (a worker's
-// queue).
-func (c *Clients) EnsureStandardQueueWith(ctx context.Context, name string, attributes map[string]string, tags Tags) (*Queue, error) {
-	return c.ensureQueue(ctx, name, attributes, tags)
-}
-
 // QueueMessageCount is the approximate number of messages, or -1 when the
 // queue does not exist.
 func (c *Clients) QueueMessageCount(ctx context.Context, name string) (int, error) {

@@ -114,7 +114,7 @@ Follow `wrap-bucket.test.ts` pattern:
 ## Before starting
 
 1. Ask: what AWS resource does this handler wrap? (S3, SQS, SNS, etc.)
-2. Ask: what events does it process? (or is it resource-only like mailer?)
+2. Ask: what events does it process? (or is it resource-only, like a table or bucket finished with `.build()`?)
 3. Ask: what client operations do users need? (put/get/delete/list etc.)
 4. Read existing similar handler files to match patterns exactly
 5. Run `pnpm typecheck`, `pnpm test` and `go test ./...` after creating all files

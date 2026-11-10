@@ -6,6 +6,5 @@ export const docsCDN = defineStaticSite({
   domain: "effortless-aws.website",
   seo: {
     sitemap: "sitemap.xml",
-    googleIndexing: '~/google-index-seo.json'
   },
 }).build();

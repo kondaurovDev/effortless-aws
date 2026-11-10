@@ -2,8 +2,7 @@
 // ensure* function per resource (create when missing, update when changed,
 // report whether anything happened), the matching delete, and the lookups
 // status and cleanup need. Every function takes the Clients for the project's
-// region; CloudFront, ACM and Lambda@Edge live in us-east-1 and have their
-// own clients.
+// region; CloudFront and ACM live in us-east-1 and have their own clients.
 package aws
 
 import (
@@ -17,20 +16,17 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
-	"github.com/aws/aws-sdk-go-v2/service/ec2"
-	"github.com/aws/aws-sdk-go-v2/service/ecs"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	"github.com/aws/aws-sdk-go-v2/service/resourcegroupstaggingapi"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/scheduler"
-	"github.com/aws/aws-sdk-go-v2/service/sesv2"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 )
 
-// GlobalRegion is where CloudFront, ACM certificates for CloudFront and
-// Lambda@Edge functions live.
+// GlobalRegion is where CloudFront and the ACM certificates for CloudFront
+// live.
 const GlobalRegion = "us-east-1"
 
 // Clients holds one client per service, for the project's region and for
@@ -44,19 +40,15 @@ type Clients struct {
 	SQS        *sqs.Client
 	S3         *s3.Client
 	Scheduler  *scheduler.Client
-	SES        *sesv2.Client
 	SSM        *ssm.Client
-	ECS        *ecs.Client
 	Logs       *cloudwatchlogs.Client
 	CloudWatch *cloudwatch.Client
-	EC2        *ec2.Client
 	Tagging    *resourcegroupstaggingapi.Client
 
 	// Global services, in us-east-1.
 	CloudFront    *cloudfront.Client
 	ACM           *acm.Client
 	TaggingGlobal *resourcegroupstaggingapi.Client
-	LambdaEdge    *lambda.Client
 }
 
 // New loads the default credential chain and builds the clients.
@@ -75,17 +67,13 @@ func New(ctx context.Context, region string) (*Clients, error) {
 		SQS:           sqs.NewFromConfig(cfg),
 		S3:            s3.NewFromConfig(cfg),
 		Scheduler:     scheduler.NewFromConfig(cfg),
-		SES:           sesv2.NewFromConfig(cfg),
 		SSM:           ssm.NewFromConfig(cfg),
-		ECS:           ecs.NewFromConfig(cfg),
 		Logs:          cloudwatchlogs.NewFromConfig(cfg),
 		CloudWatch:    cloudwatch.NewFromConfig(cfg),
-		EC2:           ec2.NewFromConfig(cfg),
 		Tagging:       resourcegroupstaggingapi.NewFromConfig(cfg),
 		CloudFront:    cloudfront.NewFromConfig(global),
 		ACM:           acm.NewFromConfig(global),
 		TaggingGlobal: resourcegroupstaggingapi.NewFromConfig(global),
-		LambdaEdge:    lambda.NewFromConfig(global),
 	}, nil
 }
 

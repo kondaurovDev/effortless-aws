@@ -47,11 +47,12 @@ type Expect<T extends true> = T
 type Equal<A, B> =
   (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false
 
-it("deps are typed in handler", () => {
-  defineWorker<Job>()
+it("deps are typed in setup", () => {
+  defineApi({ basePath: "/orders" })
     .deps(() => ({ ordersTable }))
-    .onMessage(async (msg, { deps }) => {
+    .setup(({ deps }) => {
       type _orders = Expect<Equal<typeof deps.ordersTable, TableClient<Order>>>
+      return {}
     })
 })
 ```
@@ -95,7 +96,5 @@ it("should route requests", async () => {
 | `defineApi` | routing, body parsing, auth | route handler args | basePath, routes |
 | `defineBucket` | event wrapping | deps inference | prefix/suffix config |
 | `defineQueue` | message parsing, batching | message type inference | batch config |
-| `defineWorker` | message handling | message type inference | size/timeout config |
 | `defineCron` | tick wrapping | setup inference | schedule extraction |
-| `defineMailer` | email client | — | — |
-| `defineStaticSite` | middleware wrapping | — | site config |
+| `defineStaticSite` | — | — | site config |

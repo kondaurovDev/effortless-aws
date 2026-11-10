@@ -75,7 +75,7 @@ Quick reference for navigating the codebase. All paths are relative to `src/`.
 
 | Directory            | Role                                                                      |
 |----------------------|---------------------------------------------------------------------------|
-| `handlers/`          | **User-facing API** — `defineApi`, `defineTable`, `defineQueue`, `defineApp`, `defineStaticSite`, `param`, `secret` |
+| `handlers/`          | **User-facing API** — `defineApi`, `defineTable`, `defineQueue`, `defineStaticSite`, `param`, `secret` |
 | `build/`             | **Build phase** — ts-morph AST parsing (`handler-registry.ts`) + esbuild bundling (`bundle.ts`) |
 | `deploy/`            | **Deploy phase** — orchestration (`deploy.ts`), core Lambda (`shared.ts`), per-type deployers |
 | `runtime/`           | **Runtime phase** — Lambda wrappers (`wrap-*.ts`), shared utils (`handler-utils.ts`), clients |
@@ -98,8 +98,7 @@ Quick reference for navigating the codebase. All paths are relative to `src/`.
 │                                                             │
 │  deployAll() ─────┬─► deployApiFunction()                  │
 │                    ├─► deployTableFunction()                │
-│                    ├─► deployQueueFunction()                │
-│                    └─► deployAppLambda()                    │
+│                    └─► deployQueueFunction()                │
 └──────────────────────────────┬──────────────────────────────┘
                ┌───────────────┼───────────────┐
                ▼               ▼               ▼
@@ -152,7 +151,7 @@ export const users = defineApi({
 RUNTIME_PROPS = ["onRecord", "onRecordBatch", "onMessage", "onMessageBatch",
                  "onObjectCreated", "onObjectRemoved", "setup", "schema",
                  "onError", "onCleanup", "deps", "config", "static",
-                 "middleware", "auth", "get", "post", "put", "delete", "patch"]
+                 "auth", "get", "post", "put", "delete", "patch"]
 ```
 
 This static config is used by the **deploy phase** to configure AWS resources (Lambda Function URLs, Lambda memory/timeout, etc.) without needing to execute user code.

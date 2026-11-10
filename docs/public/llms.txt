@@ -2,7 +2,7 @@
 
 > Code-first AWS Lambda framework for TypeScript. Export handlers, deploy with one command.
 
-Effortless AWS is a TypeScript framework where you define AWS resources (Lambda, DynamoDB, SQS, S3, SES, CloudFront, Fargate, MCP) by exporting handler objects from `.ts` files. The framework handles all infrastructure — IAM roles, Lambda Function URLs, event source mappings, Lambda layers — automatically. No YAML, no CloudFormation, no state files.
+Effortless AWS is a TypeScript framework where you define AWS resources (Lambda, DynamoDB, SQS, S3, CloudFront) by exporting handler objects from `.ts` files. The framework handles all infrastructure — IAM roles, Lambda Function URLs, event source mappings, Lambda layers — automatically. No YAML, no CloudFormation, no state files.
 
 - Package: `effortless-aws` (npm) — what handlers import
 - CLI: `eff`, one native binary (`brew install kondaurovDev/tap/effortless-aws`, `install.sh`, or the npm launcher `@effortless-aws/cli`); `eff deploy`
@@ -33,7 +33,7 @@ Every `export const x = define*({...})` creates AWS resources. The export name b
 
 ### deps = automatic IAM wiring
 
-Reference other handlers via `.deps(() => ({ orders, uploads, mailer }))`. The framework injects typed clients and creates IAM permissions automatically.
+Reference other handlers via `.deps(() => ({ orders, uploads }))`. The framework injects typed clients and creates IAM permissions automatically.
 
 ### config = SSM secrets
 
@@ -266,126 +266,9 @@ export const sync = defineCron({ schedule: "cron(0 9 * * ? *)", timezone: "Europ
 
 **Schedule:** `"rate(5 minutes)"`, `"rate(1 hour)"`, `"rate(1 day)"` | `"cron(0 9 * * ? *)"` (6 fields: min hour dom month dow year). Supports `timezone` option with full IANA timezone autocomplete (418 zones).
 
-### defineMailer — SES email
-
-Creates SES email identity with DKIM. Resource-only, used via `deps`.
-
-```typescript
-// defineMailer is curried — call defineMailer() to get the config function
-export const mailer = defineMailer()({ domain: "myapp.com" });
-// Via deps: await mailer.send({ from, to, subject, html?, text? })
-```
-
-### defineWorker — Long-running Fargate worker
-
-Creates SQS queue + Fargate container. The worker auto-scales: starts when messages arrive, shuts down after idle timeout. Builder chain: `.deps()` → `.config()` → `.include()` → `.setup()` → `.onError()` → `.onCleanup()` → `.onMessage()` (terminal).
-
-```typescript
-import { defineWorker } from "effortless-aws";
-
-type Job = { videoId: string; format: string };
-
-export const encoder = defineWorker<Job>({
-  size: "2vCPU-4gb",
-  idleTimeout: "10m",
-  concurrency: 3,
-})
-  .deps(() => ({ uploads }))
-  .setup(async ({ deps }) => ({ bucket: deps.uploads }))
-  .onMessage(async (msg, { bucket }) => {
-    // msg — typed as Job
-    // long-running processing here
-  });
-```
-
-**Worker options:** `size` (Fargate size: `"0.25vCPU-512mb"`, `"0.5vCPU-1gb"`, `"1vCPU-2gb"`, `"2vCPU-4gb"`, `"4vCPU-8gb"`, default `"0.5vCPU-1gb"`), `idleTimeout` (default `"5m"`), `concurrency` (max parallel messages, 1-10, default 1).
-
-**onMessage callback:** receives `(msg: T, ctx)` where `msg` is the typed message body and `ctx` contains setup return properties.
-
-**onError callback:** receives `{ error, msg, retryCount }`. Return `"delete"` to discard the message, `"retry"` (default) to reprocess.
-
-**WorkerClient API** (via `deps`):
-
-```typescript
-await encoder.send({ videoId: "abc", format: "mp4" });
-await encoder.send({ videoId: "abc", format: "mp4" }, { delay: "5m", start: false });
-const status = await encoder.status(); // "running" | "idle"
-await encoder.stop();
-```
-
-### defineMcp — Model Context Protocol server
-
-Creates Lambda + Function URL implementing the MCP protocol. Exposes tools, resources, and prompts to MCP clients (Claude Desktop, Cursor, etc.). Builder chain: `.deps()` → `.config()` → `.include()` → `.auth()` → `.setup()` → `.onError()` → `.onCleanup()` → `.tool()` / `.resource()` / `.prompt()` / `.build()`.
-
-```typescript
-import { defineMcp, defineTable } from "effortless-aws";
-import { z } from "zod";
-
-export const db = defineTable<{ tag: string; title: string; content: string }>().build();
-
-export default defineMcp({ name: "my-tools", version: "1.0.0", instructions: "A helpful assistant" })
-  .deps(() => ({ db }))
-  .setup(async ({ deps }) => ({ db: deps.db }))
-  .tool(
-    { name: "search", description: "Search notes", input: z.object({ query: z.string() }) },
-    async (input, { db }) => {
-      const results = await db.queryByTag({ tag: "note", limit: 10 });
-      return results.map(r => r.data.title);
-    }
-  )
-  .tool(
-    { name: "create", description: "Create a note", input: { type: "object", properties: { title: { type: "string" }, content: { type: "string" } }, required: ["title", "content"] } },
-    async (input, { db }) => {
-      await db.put({ pk: "NOTE#" + crypto.randomUUID(), sk: "META", data: { tag: "note", ...input } });
-      return "Created";
-    }
-  )
-  .resource(
-    { uri: "resource://notes/{id}", name: "Note", params: z.object({ id: z.string() }) },
-    async ({ id }, { db }) => {
-      const note = await db.get({ pk: "NOTE#" + id, sk: "META" });
-      return note?.data;
-    }
-  )
-  .prompt(
-    { name: "summarize", description: "Summarize notes", args: [{ name: "topic", required: true }] },
-    async ({ topic }) => `Please summarize all notes about: ${topic}`
-  );
-```
-
-**MCP options:** `name` (server name), `version` (default `"1.0.0"`), `instructions` (system prompt context sent to clients).
-
-**`.tool(def, handler)`** — `def: { name, description, input }`. Input can be a Standard JSON Schema V1 (e.g. Zod schema) for typed inference, or a raw `{ type: "object", properties, required? }` object. Handler receives `(input, ctx)`. Return value is auto-wrapped as text content; return `{ content: McpToolContent[], isError? }` for explicit control.
-
-**`.resource(def, handler)`** — `def: { uri, name, params?, description?, mimeType? }`. URI can be a template with `{param}` placeholders. Handler receives `(params, ctx)`. Return string or `McpResourceContent[]`.
-
-**`.prompt(def, handler)`** — `def: { name, description?, args? }`. Args can be Standard Schema V1 or `McpPromptArgument[]`. Handler receives `(args, ctx)`. Return a string (auto-wrapped as user message) or `McpPromptResult` with explicit messages.
-
-**Auth:** `.auth()` works identically to `defineApi` — uses signed cookies with optional API token support.
-
-### defineApp — SSR framework deployment
-
-Creates CloudFront + Lambda Function URL + S3 for SSR frameworks.
-
-```typescript
-// defineApp is curried — call defineApp() to get the config function
-export const frontend = defineApp()({
-  server: ".output/server",         // directory with index.mjs handler
-  assets: ".output/public",         // static assets → S3
-  build: "nuxt build",
-  path: "/",                        // base URL path (default: "/")
-  domain: "app.example.com",        // optional (needs ACM cert in us-east-1)
-  lambda: { memory: 1024 },         // Lambda settings live under `lambda`
-  routes: { "/api/*": apiHandler }, // proxy API routes via CloudFront
-});
-// Stage-specific: domain: { prod: "app.example.com", staging: "staging.example.com" }
-```
-
-Supports: Nuxt (native), Next.js (via OpenNext), any Nitro-based framework, custom `handler(event, context)`.
-
 ### defineStaticSite — static site / SPA on CloudFront
 
-Creates S3 + CloudFront distribution. Builder chain: `.route()` → `.middleware()` → `.build()`.
+Creates S3 + CloudFront distribution. Builder chain: `.route()` → `.build()`.
 
 ```typescript
 import { defineStaticSite } from "effortless-aws";
@@ -397,24 +280,15 @@ export const docs = defineStaticSite({
   errorPage: "404.html",
   seo: {
     sitemap: "sitemap.xml",
-    googleIndexing: "path/to/service-account-key.json",
   },
 })
   .route("/api/*", apiHandler, { access: "private" })
-  .middleware(async (request) => {
-    // request.uri, request.method, request.querystring, request.headers, request.cookies
-    if (!request.cookies.session) return { redirect: "/login" };
-    // return { status: 403, body?: "..." } to deny
-    // return void to allow
-  })
   .build();
 ```
 
-**Config options:** `dir`, `index` (default `"index.html"`), `build`, `errorPage`, `domain` (string or stage-keyed record), `seo: { sitemap, googleIndexing? }`.
+**Config options:** `dir`, `index` (default `"index.html"`), `build`, `errorPage`, `domain` (string or stage-keyed record), `seo: { sitemap }`.
 
-**`.route(pattern, handler, opts?)`** — proxy routes to another handler (e.g., API) via CloudFront. Eliminates CORS. `opts: { access?: "private" | "public" }`.
-
-**`.middleware(fn)`** — Lambda@Edge function for request-level auth/redirects. Return `{ redirect: "/path", status? }` to redirect, `{ status: 403 }` to deny, or `void` to allow.
+**`.route(pattern, handler, opts?)`** — proxy routes to a `defineApi` or `defineBucket` handler via CloudFront. Eliminates CORS. `opts: { access?: "private" | "public" }`.
 
 ## CLI commands
 
@@ -436,21 +310,6 @@ eff layer --build                  # build layer locally
 ```
 
 All commands accept `--project`, `--stage`, `--region`, `--verbose`.
-
-### MCP server
-
-The CLI ships as an MCP server (`eff-mcp`) that can be connected to Claude Desktop, Cursor, or any MCP client. It exposes tools for deploying, viewing logs, managing config, checking status, and cleaning up resources — all within the AI assistant context.
-
-```json
-{
-  "mcpServers": {
-    "effortless-aws": {
-      "command": "npx",
-      "args": ["eff-mcp"]
-    }
-  }
-}
-```
 
 ## Key patterns and conventions
 
@@ -476,7 +335,7 @@ Durations can be a number (seconds) or string: `"30s"`, `"5m"`, `"1h"`, `"1d"`. 
 
 ### Callback args
 
-Handler callbacks receive a single object (or positional args for `defineWorker`). Args are conditionally present based on configuration:
+Handler callbacks receive a single object. Args are conditionally present based on configuration:
 - `req` — HTTP request (defineApi only)
 - `input` — validated input (when schema/input is set on route)
 - `ok`, `fail` — response helpers (defineApi only)

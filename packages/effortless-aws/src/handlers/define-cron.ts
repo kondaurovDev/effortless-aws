@@ -103,7 +103,7 @@ interface CronBuilder<
   C = undefined,
   HasFiles extends boolean = false,
 > {
-  /** Declare handler dependencies (tables, queues, buckets, mailers) */
+  /** Declare handler dependencies (tables, queues, buckets) */
   deps<D2 extends Record<string, AnyDepHandler>>(
     fn: () => D2
   ): CronBuilder<D2, P, C, HasFiles>;

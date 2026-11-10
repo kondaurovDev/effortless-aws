@@ -33,12 +33,8 @@ func ResourceTypeFromArn(arn string) string {
 		return "cloudfront-distribution"
 	case strings.HasPrefix(arn, "arn:aws:sqs:"):
 		return "sqs"
-	case strings.HasPrefix(arn, "arn:aws:ses:"):
-		return "ses"
 	case strings.HasPrefix(arn, "arn:aws:scheduler:"):
 		return "scheduler"
-	case strings.HasPrefix(arn, "arn:aws:ecs:"):
-		return "ecs"
 	case strings.HasPrefix(arn, "arn:aws:logs:"):
 		return "logs"
 	}
@@ -58,7 +54,7 @@ func FunctionNameFromArn(arn string) string {
 }
 
 // lastPathSegment is what follows the final "/" (a distribution ID in a
-// CloudFront ARN, a domain in an SES identity ARN).
+// CloudFront ARN).
 func lastPathSegment(s string) string {
 	if i := strings.LastIndex(s, "/"); i != -1 {
 		return s[i+1:]

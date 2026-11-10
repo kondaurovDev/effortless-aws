@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 )
@@ -58,20 +57,6 @@ func Zip(content string, filename string, staticFiles []StaticFile) ([]byte, err
 		if err := addZipEntry(w, f.ZipPath, f.Content); err != nil {
 			return nil, err
 		}
-	}
-	if err := w.Close(); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
-// ZipDirectory packs a directory's contents (not the directory itself) —
-// an SSR framework's server output.
-func ZipDirectory(dir string) ([]byte, error) {
-	var buf bytes.Buffer
-	w := newZipWriter(&buf)
-	if err := addDirectory(w, dir, "", nil); err != nil {
-		return nil, err
 	}
 	if err := w.Close(); err != nil {
 		return nil, err
@@ -168,27 +153,4 @@ func collectStatic(out *StaticFiles, abs, rel string) error {
 	}
 	out.Files = append(out.Files, StaticFile{Content: content, ZipPath: rel})
 	return nil
-}
-
-// DetectAssetPatterns lists an assets directory's top level as CloudFront
-// path patterns: `/dir/*` for directories, `/file` for files. A missing
-// directory gives none.
-func DetectAssetPatterns(assetsDir string) ([]string, error) {
-	entries, err := os.ReadDir(assetsDir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return []string{}, nil
-		}
-		return nil, err
-	}
-	patterns := make([]string, 0, len(entries))
-	for _, e := range entries {
-		if e.IsDir() {
-			patterns = append(patterns, "/"+e.Name()+"/*")
-		} else {
-			patterns = append(patterns, "/"+e.Name())
-		}
-	}
-	sort.Strings(patterns)
-	return patterns, nil
 }

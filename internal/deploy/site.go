@@ -9,10 +9,7 @@ import (
 	"strings"
 	"time"
 
-	ltypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
-
 	"github.com/kondaurovDev/effortless-aws/internal/aws"
-	"github.com/kondaurovDev/effortless-aws/internal/build"
 	"github.com/kondaurovDev/effortless-aws/internal/discover"
 )
 
@@ -54,7 +51,7 @@ const errorPageHTML = `<!DOCTYPE html>
 </body>
 </html>`
 
-// runBuild runs a site's or app's build command in the project directory.
+// runBuild runs a site's build command in the project directory.
 func (r *run) runBuild(ctx context.Context, what, command string) error {
 	r.report.Log("[%s] building: %s", what, command)
 	started := time.Now()
@@ -71,7 +68,7 @@ func (r *run) runBuild(ctx context.Context, what, command string) error {
 	return nil
 }
 
-// resolvedRoutes are a site's or app's routes with their origins known.
+// resolvedRoutes are a site's routes with their origins known.
 type resolvedRoutes struct {
 	api     []aws.APIRoute
 	buckets []aws.BucketOrigin
@@ -100,41 +97,6 @@ func (r *run) resolveRoutes(h discover.Handler, apiURLs map[string]string, oacID
 		out.buckets = append(out.buckets, origin)
 	}
 	return out, nil
-}
-
-// deployMiddleware is a site's middleware as Lambda@Edge in us-east-1.
-func (r *run) deployMiddleware(ctx context.Context, h discover.Handler) (string, error) {
-	name := h.ExportName + "-middleware"
-	roleArn, err := r.clients.EnsureEdgeRole(ctx, r.in.Project, r.stage, name, r.tags(h.ExportName))
-	if err != nil {
-		return "", err
-	}
-	runtimeDir, err := build.ResolveRuntimeDir(r.absFile(h.File))
-	if err != nil {
-		return "", err
-	}
-	code, err := build.BundleMiddleware(r.in.ProjectDir, h.File, runtimeDir)
-	if err != nil {
-		return "", err
-	}
-	if kb := len(code) / 1024; kb > 50 {
-		r.report.Warn("[middleware] Bundle size is %dKB (expected <50KB). Middleware may be pulling in unrelated dependencies via barrel imports. Use direct file imports instead (e.g. import { Auth } from \"./core/auth\" instead of \"./core\").", kb)
-	}
-	zipped, err := build.Zip(code, "", nil)
-	if err != nil {
-		return "", err
-	}
-	if _, err := r.clients.EnsureLambda(ctx, aws.LambdaConfig{
-		Project: r.in.Project, Stage: r.stage, Name: name, RoleArn: roleArn, Code: zipped, Memory: 128, Timeout: 5,
-		Architecture: ltypes.ArchitectureX8664, Tags: r.tags(h.ExportName), Edge: true,
-	}); err != nil {
-		return "", err
-	}
-	functionName := r.name(name)
-	if err := r.clients.EnsureEdgePermission(ctx, functionName); err != nil {
-		return "", err
-	}
-	return r.clients.PublishVersion(ctx, functionName, true)
 }
 
 // deploySite is a static site: build, bucket, OAC, certificate, viewer
@@ -190,21 +152,13 @@ func (r *run) deploySite(ctx context.Context, h discover.Handler, apiURLs map[st
 		index = "index.html"
 	}
 	isSPA := cfg.String("errorPage") == index
-	viewerFnArn, edgeArn := "", ""
-	if h.Config.HasHandler {
-		edgeArn, err = r.deployMiddleware(ctx, h)
-		if err != nil {
-			return nil, fmt.Errorf("%s: middleware: %w", h.ExportName, err)
-		}
-	} else if isSPA || !isSPA || wwwDomain != "" {
-		fnName := r.in.Project + "-" + r.stage + "-url-rewrite"
-		if isSPA || wwwDomain != "" {
-			fnName = r.name(h.ExportName) + "-viewer-req"
-		}
-		viewerFnArn, err = r.clients.EnsureViewerRequestFunction(ctx, fnName, aws.ViewerRequestConfig{SpaFallback: isSPA, RewriteUrls: !isSPA, RedirectWwwDomain: wwwDomain})
-		if err != nil {
-			return nil, fmt.Errorf("%s: viewer request function: %w", h.ExportName, err)
-		}
+	fnName := r.in.Project + "-" + r.stage + "-url-rewrite"
+	if isSPA || wwwDomain != "" {
+		fnName = r.name(h.ExportName) + "-viewer-req"
+	}
+	viewerFnArn, err := r.clients.EnsureViewerRequestFunction(ctx, fnName, aws.ViewerRequestConfig{SpaFallback: isSPA, RewriteUrls: !isSPA, RedirectWwwDomain: wwwDomain})
+	if err != nil {
+		return nil, fmt.Errorf("%s: viewer request function: %w", h.ExportName, err)
 	}
 
 	errorPagePath := ""
@@ -226,7 +180,7 @@ func (r *run) deploySite(ctx context.Context, h discover.Handler, apiURLs map[st
 	}
 	dist, err := r.clients.EnsureDistribution(ctx, r.in.Project, r.stage, aws.DistributionInput{
 		Project: r.in.Project, Stage: r.stage, HandlerName: h.ExportName, BucketName: bucketName, BucketRegion: r.in.Region, OACID: oacID, Index: index,
-		Tags: r.tags(h.ExportName), URLRewriteFunctionArn: viewerFnArn, LambdaEdgeArn: edgeArn, Aliases: aliases, ACMCertificateArn: certArn,
+		Tags: r.tags(h.ExportName), URLRewriteFunctionArn: viewerFnArn, Aliases: aliases, ACMCertificateArn: certArn,
 		APIRoutes: routes.api, APICachePolicyID: apiCachePolicyID, ErrorPagePath: errorPagePath, BucketOrigins: routes.buckets,
 	})
 	if err != nil {
@@ -270,17 +224,6 @@ func (r *run) deploySite(ctx context.Context, h discover.Handler, apiURLs map[st
 			return nil, err
 		}
 		result.SEOGenerated = append(result.SEOGenerated, "robots.txt")
-		if keyPath := seo.String("googleIndexing"); keyPath != "" {
-			keys, err := collectHTMLKeys(sourceDir)
-			if err != nil {
-				return nil, err
-			}
-			indexing, err := submitToGoogleIndexing(ctx, r.clients, keyPath, r.in.ProjectDir, bucketName, keysToURLs(siteURL, keys))
-			if err != nil {
-				return nil, err
-			}
-			result.Indexing = indexing
-		}
 	}
 	if !isSPA && cfg.String("errorPage") == "" {
 		if err := r.clients.PutObject(ctx, bucketName, errorPageKey, []byte(errorPageHTML), "text/html; charset=utf-8", ""); err != nil {
@@ -291,111 +234,4 @@ func (r *run) deploySite(ctx context.Context, h discover.Handler, apiURLs map[st
 		return nil, err
 	}
 	return result, nil
-}
-
-// deployApp is an SSR app: build, server zip as a Lambda behind a Function
-// URL, assets bucket, distribution routing asset patterns to S3.
-func (r *run) deployApp(ctx context.Context, h discover.Handler, apiURLs map[string]string) (*HandlerResult, error) {
-	cfg := Config(h.Config.Config)
-	if len(h.Config.RoutePatterns) > 0 && apiURLs == nil {
-		return nil, fmt.Errorf("app %q has routes but no API handler was deployed. Ensure defineApi() handlers are included in the discovery patterns.", h.ExportName)
-	}
-	if command := cfg.String("build"); command != "" {
-		if err := r.runBuild(ctx, h.ExportName, command); err != nil {
-			return nil, err
-		}
-	}
-	code, err := build.ZipDirectory(filepath.Join(r.in.ProjectDir, cfg.String("server")))
-	if err != nil {
-		return nil, fmt.Errorf("%s: server dir: %w", h.ExportName, err)
-	}
-	options, err := cfg.Lambda()
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", h.ExportName, err)
-	}
-	roleArn, err := r.clients.EnsureRole(ctx, r.in.Project, r.stage, h.ExportName, options.Permissions, r.tags(h.ExportName))
-	if err != nil {
-		return nil, err
-	}
-	memory := options.Memory
-	if memory == 0 {
-		memory = 1024
-	}
-	timeout := options.Timeout
-	if timeout == 0 {
-		timeout = 30
-	}
-	fn, err := r.clients.EnsureLambda(ctx, aws.LambdaConfig{
-		Project: r.in.Project, Stage: r.stage, Name: h.ExportName, RoleArn: roleArn, Code: code, Memory: memory, Timeout: timeout,
-		Tags: r.tags(h.ExportName), Environment: map[string]string{"EFF_PROJECT": r.in.Project, "EFF_STAGE": r.stage, "EFF_HANDLER": h.ExportName},
-	})
-	if err != nil {
-		return nil, fmt.Errorf("%s: lambda: %w", h.ExportName, err)
-	}
-	lambdaName := r.name(h.ExportName)
-	url, err := r.clients.EnsureFunctionURL(ctx, lambdaName, "")
-	if err != nil {
-		return nil, err
-	}
-	lambdaOrigin := strings.TrimSuffix(strings.TrimPrefix(url, "https://"), "/")
-
-	bucketName := strings.ToLower(lambdaName + "-assets")
-	if _, err := r.clients.EnsureBucket(ctx, bucketName, r.in.Region, r.tags(h.ExportName)); err != nil {
-		return nil, err
-	}
-	oacID, err := r.clients.EnsureOAC(ctx, r.in.Project+"-"+r.stage+"-oac", "s3")
-	if err != nil {
-		return nil, err
-	}
-	assetsDir := filepath.Join(r.in.ProjectDir, cfg.String("assets"))
-	patterns, err := build.DetectAssetPatterns(assetsDir)
-	if err != nil {
-		return nil, err
-	}
-	domain := cfg.Domain(r.stage)
-	var aliases []string
-	certArn := ""
-	if domain != "" {
-		cert, err := r.clients.FindCertificate(ctx, domain)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", h.ExportName, err)
-		}
-		certArn = cert.Arn
-		aliases = []string{domain}
-	}
-	routes, err := r.resolveRoutes(h, apiURLs, oacID)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", h.ExportName, err)
-	}
-	apiCachePolicyID := ""
-	if len(routes.api) > 0 {
-		if apiCachePolicyID, err = r.clients.EnsureApiCachePolicy(ctx); err != nil {
-			return nil, err
-		}
-	}
-	dist, err := r.clients.EnsureSsrDistribution(ctx, r.in.Project, r.stage, aws.SsrDistributionInput{
-		Project: r.in.Project, Stage: r.stage, HandlerName: h.ExportName, BucketName: bucketName, BucketRegion: r.in.Region, S3OACID: oacID,
-		LambdaOriginDomain: lambdaOrigin, AssetPatterns: patterns, Tags: r.tags(h.ExportName), Aliases: aliases, ACMCertificateArn: certArn,
-		APIRoutes: routes.api, APICachePolicyID: apiCachePolicyID,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("%s: distribution: %w", h.ExportName, err)
-	}
-	if err := r.clients.AddFunctionURLPublicAccess(ctx, lambdaName); err != nil {
-		return nil, err
-	}
-	if err := r.clients.PutBucketPolicyForOAC(ctx, bucketName, dist.Arn); err != nil {
-		return nil, err
-	}
-	if _, err := r.clients.SyncFiles(ctx, bucketName, assetsDir); err != nil {
-		return nil, fmt.Errorf("%s: assets: %w", h.ExportName, err)
-	}
-	if err := r.clients.InvalidateDistribution(ctx, dist.ID); err != nil {
-		return nil, err
-	}
-	appURL := "https://" + dist.DomainName
-	if domain != "" {
-		appURL = "https://" + domain
-	}
-	return &HandlerResult{ExportName: h.ExportName, Type: h.Type, Status: fn.Status, URL: appURL, FunctionArn: fn.FunctionArn, DistributionDomain: dist.DomainName, DistributionID: dist.ID, BucketName: bucketName}, nil
 }

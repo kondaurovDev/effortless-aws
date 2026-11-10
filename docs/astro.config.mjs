@@ -69,11 +69,8 @@ export default defineConfig({
             { label: "Authentication", slug: "use-cases/authentication" },
             { label: "HTTP API", slug: "use-cases/http-api" },
             { label: "Database", slug: "use-cases/database" },
-            { label: "Website", slug: "use-cases/web-app" },
             { label: "Queue", slug: "use-cases/queue" },
             { label: "Storage", slug: "use-cases/storage" },
-            { label: "Email", slug: "use-cases/email" },
-            { label: "MCP Server", slug: "use-cases/mcp-server" },
           ],
         },
         {

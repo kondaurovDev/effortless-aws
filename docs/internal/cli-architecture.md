@@ -13,7 +13,7 @@ suite) stays a pnpm workspace. This note is for whoever changes the engine.
 | `internal/discover` | Finds the exported `define*` chains in the handler files and reads them into `ExtractedConfig`. |
 | `internal/build` | Generated entry point → esbuild (as a library) → zip with static files; the dependency layer. |
 | `internal/deploy` | One function per handler type, the orchestration, the resource registry, secrets, state. |
-| `internal/aws` | Thin wrappers over aws-sdk-go-v2: `Ensure*` (create or reconcile, report what happened) and `Delete*` (missing is fine). CloudFront, ACM and Lambda@Edge use the us-east-1 clients. |
+| `internal/aws` | Thin wrappers over aws-sdk-go-v2: `Ensure*` (create or reconcile, report what happened) and `Delete*` (missing is fine). CloudFront and ACM use the us-east-1 clients. |
 
 ## Discovery is static
 
@@ -38,8 +38,7 @@ project's `node_modules/effortless-aws/dist/runtime`, then calls the
 wrapper's preload. esbuild bundles it for Node 24 ESM with a `createRequire`
 banner; `@aws-sdk/*` and `@smithy/*` stay external through an `onResolve`
 plugin (so dynamic imports stay lazy), node builtins stay external, and the
-layer's packages stay external. Workers bundle the AWS SDK in: they run in a
-plain container.
+layer's packages stay external.
 
 The layer carries the production dependencies with their transitive
 dependencies, located through `node_modules`, pnpm's `.pnpm` store and a
@@ -52,21 +51,21 @@ when `layerIgnore` changes. Zips are deterministic (fixed timestamps).
 ## Deploy
 
 1. Discover and validate: no default exports, no duplicate names, every dep
-   names a discovered table/bucket/mailer/queue/worker.
+   names a discovered table/bucket/queue.
 2. Secrets: the handlers' `defineSecret()`s as SSM paths; the ones with
    `generate` are minted, the rest listed. Sites with private bucket routes
    get a CloudFront signing key pair (SSM + public key + key group).
 3. The layer.
-4. Handlers in parallel (5 at a time). Sites and apps that route to APIs or
-   buckets run in a second phase, since they need the Function URLs.
+4. Handlers in parallel (5 at a time). Sites that route to APIs or buckets
+   run in a second phase, since they need the Function URLs.
 5. Orphaned CloudFront Functions are deleted; warnings print; the manifest,
    log and bundles go to `~/.effortless-aws/<project>-<stage>/`.
 
 Resource names are deterministic — `{project}-{stage}-{handler}` with a
 suffix per resource — and every resource is tagged `effortless:project/stage/
 handler`. Cleanup is name-based from the registry (`registry.go`), with the
-tagging API only for the two resources whose names cannot be derived
-(distributions, SES identities). A handler that drops its function
+tagging API only for CloudFront distributions, whose names cannot be
+derived. A handler that drops its function
 (`.build()`) gets its Lambda-only resources removed on the next deploy.
 
 ## Release

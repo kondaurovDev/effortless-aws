@@ -323,16 +323,6 @@ func TestStaticSiteExtraction(t *testing.T) {
 		equal(t, "routes", c.RoutePatterns, []string{})
 		equal(t, "apiRoutes", c.APIRoutes, []APIRouteEntry{})
 	})
-	t.Run("middleware means a handler", func(t *testing.T) {
-		c := one(t, `
-      import { defineStaticSite } from "effortless-aws";
-      export const admin = defineStaticSite({ dir: "admin/dist" })
-        .middleware(async (request) => { if (!request.cookies.session) { return { redirect: "/login" }; } })
-        .build();
-    `, StaticSite)
-		equal(t, "hasHandler", c.HasHandler, true)
-		equal(t, "config", c.Config, map[string]any{"dir": "admin/dist"})
-	})
 	t.Run("per-stage domain", func(t *testing.T) {
 		c := one(t, `
       import { defineStaticSite } from "effortless-aws";
@@ -350,14 +340,6 @@ func TestStaticSiteExtraction(t *testing.T) {
 		equal(t, "patterns", c.RoutePatterns, []string{"/api/*", "/auth/*"})
 		equal(t, "apiRoutes", c.APIRoutes, []APIRouteEntry{{Pattern: "/api/*", HandlerExport: "api"}, {Pattern: "/auth/*", HandlerExport: "auth"}})
 	})
-	t.Run("defineApp does not match", func(t *testing.T) {
-		configs := extract(t, `
-      import { defineApp } from "effortless-aws";
-      export const app = defineApp()({ path: "/app", dir: "src/webapp" });
-    `, StaticSite)
-		equal(t, "count", len(configs), 0)
-	})
-
 	bucketCases := []struct {
 		name, route, access string
 	}{
@@ -384,40 +366,6 @@ func TestStaticSiteExtraction(t *testing.T) {
 			equal(t, "apiRoutes", configs[0].APIRoutes, []APIRouteEntry{})
 		})
 	}
-}
-
-func TestAppExtraction(t *testing.T) {
-	t.Run("factory form", func(t *testing.T) {
-		c := one(t, `
-      import { defineApp } from "effortless-aws";
-      export default defineApp()({ server: ".output/server", assets: ".output/public", path: "/", timeout: 30 });
-    `, App)
-		equal(t, "exportName", c.ExportName, "default")
-		equal(t, "config", c.Config, map[string]any{"server": ".output/server", "assets": ".output/public", "path": "/", "timeout": 30.0})
-	})
-	t.Run("memory, permissions and domain", func(t *testing.T) {
-		c := one(t, `
-      import { defineApp } from "effortless-aws";
-      export const app = defineApp()({
-        server: ".output/server", assets: ".output/public", memory: 1024,
-        permissions: ["s3:GetObject"], domain: { prod: "app.example.com", staging: "staging.example.com" },
-      });
-    `, App)
-		equal(t, "memory", c.Config["memory"], 1024.0)
-		equal(t, "permissions", c.Config["permissions"], []any{"s3:GetObject"})
-		equal(t, "domain", c.Config["domain"], map[string]any{"prod": "app.example.com", "staging": "staging.example.com"})
-		equal(t, "deps", c.DepsKeys, []string{})
-	})
-	t.Run("sites and apis do not match", func(t *testing.T) {
-		equal(t, "site", len(extract(t, `
-      import { defineStaticSite } from "effortless-aws";
-      export const docs = defineStaticSite({ dir: "dist", build: "npm run build" }).build();
-    `, App)), 0)
-		equal(t, "api", len(extract(t, `
-      import { defineApi } from "effortless-aws";
-      export const api = defineApi({ basePath: "/api" }).get({ path: "/" }, async ({ req }) => ({ status: 200 }));
-    `, App)), 0)
-	})
 }
 
 func TestExtractAll(t *testing.T) {

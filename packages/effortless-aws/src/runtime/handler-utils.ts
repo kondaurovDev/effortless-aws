@@ -5,7 +5,7 @@ import { toSeconds } from "../handlers/handler-options";
 import type { AuthRuntime, CfSigningConfig } from "../handlers/auth";
 
 // Lazy imports — AWS SDK clients are loaded only when actually needed.
-// This avoids loading DynamoDB, S3, SES, SQS, ECS, SSM SDKs on cold start
+// This avoids loading DynamoDB, S3, SQS, SSM SDKs on cold start
 // for handlers that don't use them.
 
 const lazyTableClient = async (name: string, opts?: { tagField?: string }) => {
@@ -23,19 +23,9 @@ const lazyBucketClientWithEntities = async (name: string, config: Record<string,
   return createBucketClientWithEntities(name, config);
 };
 
-const lazyEmailClient = async () => {
-  const { createEmailClient } = await import("./email-client");
-  return createEmailClient();
-};
-
 const lazyQueueClient = async (name: string) => {
   const { createQueueClient } = await import("./queue-client");
   return createQueueClient(name);
-};
-
-const lazyWorkerClient = async (name: string) => {
-  const { createWorkerClient } = await import("./worker-client");
-  return createWorkerClient(name);
 };
 
 const lazyGetParameters = async (paths: string[]) => {
@@ -89,9 +79,7 @@ const DEP_FACTORIES: Record<string, (name: string, depHandler: unknown) => Promi
     }
     return lazyBucketClient(name);
   },
-  mailer: () => lazyEmailClient(),
   queue: (name) => lazyQueueClient(name),
-  worker: (name) => lazyWorkerClient(name),
 };
 
 /**
@@ -193,7 +181,7 @@ const staticFiles = {
 
 export const createHandlerRuntime = (
   handler: { setup?: (...args: any[]) => any; authFn?: (...args: any[]) => any; deps?: DepsInput; config?: Record<string, unknown>; static?: string[] },
-  handlerType: "http" | "table" | "app" | "queue" | "bucket" | "api" | "cron" | "mcp",
+  handlerType: "table" | "queue" | "bucket" | "api" | "cron",
   logLevel: LogLevel = "info",
   extraSetupArgs?: () => Record<string, unknown> | Promise<Record<string, unknown>>
 ): HandlerRuntime => {

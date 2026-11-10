@@ -136,7 +136,7 @@ type exportedChain struct {
 
 // walkChain reads a builder chain from its outermost call down to the
 // define* root: `defineApi(a).deps(b).get(c)` gives the steps defineApi,
-// deps, get. The factory form `defineApp()(options)` is a root too.
+// deps, get.
 func walkChain(src *source, node *ast.Node) (HandlerType, []chainStep, bool) {
 	var steps []chainStep
 	current := node
@@ -150,13 +150,6 @@ func walkChain(src *source, node *ast.Node) (HandlerType, []chainStep, bool) {
 		}
 		if typ, ok := resolveDefineFn(src, bareName(src, expr)); ok {
 			return typ, prepend(steps, chainStep{method: bareName(src, expr), args: args}), true
-		}
-		// Factory pattern: defineApp()(options).
-		if expr.Kind == ast.KindCallExpression {
-			inner := expr.Expression()
-			if typ, ok := resolveDefineFn(src, bareName(src, inner)); ok {
-				return typ, prepend(steps, chainStep{method: bareName(src, inner), args: args}), true
-			}
 		}
 		return "", nil, false
 	}
@@ -476,7 +469,6 @@ func isStringLiteral(node *ast.Node) bool {
 // ============ Chain analysis ============
 
 var apiRouteMethods = map[string]bool{"get": true, "post": true, "put": true, "patch": true, "delete": true}
-var mcpEntryMethods = map[string]bool{"tool": true, "resource": true, "prompt": true}
 
 // findExportedChains collects every exported define* chain: `export const x
 // = defineX(...)...` and `export default defineX(...)...`.
@@ -511,21 +503,14 @@ func findExportedChains(src *source) []exportedChain {
 }
 
 // isFinalized says the chain ends in something deployable: a handler
-// method, an API route, an MCP entry or `.build()`. Apps and mailers are
-// complete as declared.
+// method, an API route or `.build()`.
 func isFinalized(typ HandlerType, steps []chainStep) bool {
-	if typ == App || typ == Mailer {
-		return true
-	}
 	def := Handlers[typ]
 	for _, step := range steps {
 		if contains(def.HandlerProps, step.method) {
 			return true
 		}
 		if typ == API && apiRouteMethods[step.method] {
-			return true
-		}
-		if typ == MCP && mcpEntryMethods[step.method] {
 			return true
 		}
 		if step.method == "build" {
@@ -612,8 +597,6 @@ func processChain(src *source, chain exportedChain) (*ExtractedConfig, error) {
 			}
 		case "build":
 			// Resource-only: nothing to record.
-		case "middleware":
-			out.HasHandler = true
 		default:
 			if contains(def.HandlerProps, step.method) {
 				out.HasHandler = true
@@ -623,9 +606,6 @@ func processChain(src *source, chain exportedChain) (*ExtractedConfig, error) {
 				if path, ok := extractRoutePath(step.args); ok {
 					out.RoutePatterns = append(out.RoutePatterns, strings.ToUpper(step.method)+" "+path)
 				}
-			}
-			if chain.typ == MCP && mcpEntryMethods[step.method] {
-				out.HasHandler = true
 			}
 		}
 	}

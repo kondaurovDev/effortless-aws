@@ -1,15 +1,15 @@
 ---
 title: Why Effortless?
-description: Ship entire products on AWS serverless — API, database, website, queues, email — from TypeScript alone.
+description: Ship entire products on AWS serverless — API, database, website, queues — from TypeScript alone.
 ---
 
-Serverless is the right model for shipping products. Pay per use, scale to zero, zero ops — Lambda, DynamoDB, SQS, S3, SES, CloudFront are proven, scalable services that handle everything from a side project to production traffic.
+Serverless is the right model for shipping products. Pay per use, scale to zero, zero ops — Lambda, DynamoDB, SQS, S3, CloudFront are proven, scalable services that handle everything from a side project to production traffic.
 
 But delivering a serverless product is unreasonably hard.
 
 ## The problem
 
-Serverless services are simple individually. The hard part is wiring them into a product. Every product needs an API, a database, maybe a queue, file storage, email, and a frontend. Each is a separate AWS service — and connecting them means:
+Serverless services are simple individually. The hard part is wiring them into a product. Every product needs an API, a database, maybe a queue, file storage, and a frontend. Each is a separate AWS service — and connecting them means:
 
 - **CloudFormation / CDK / Terraform stacks** — even a simple app requires hundreds of lines of infrastructure config
 - **IAM policies for every connection** — your API Lambda needs DynamoDB access, your stream Lambda needs SQS access, your queue Lambda needs S3 access — each permission written manually
@@ -28,7 +28,7 @@ my-service/
 ├── src/
 │   ├── orders.ts                 ← API + database + stream processing
 │   ├── uploads.ts                ← file storage + image processing
-│   └── notifications.ts         ← queue + email
+│   └── notifications.ts         ← queue + cron
 ├── effortless.jsonc            ← project name, region, where the handlers are
 └── package.json
 ```
@@ -77,8 +77,6 @@ One command creates everything: DynamoDB table, stream processor Lambda, API Lam
 | Database | `defineTable` | DynamoDB + optional stream Lambda |
 | Background jobs | `defineQueue` | SQS FIFO + consumer Lambda |
 | File storage | `defineBucket` | S3 + optional event Lambda |
-| Transactional email | `defineMailer` | SES + DKIM identity |
-| Website / SSR app | `defineApp` | CloudFront + Lambda + S3 |
 | Static site / SPA | `defineStaticSite` | CloudFront + S3 |
 
 All in the same project, all deployed with one command, all with automatic IAM wiring between them.
@@ -88,9 +86,8 @@ All in the same project, all deployed with one command, all with automatic IAM w
 export const orders   = defineTable<Order>().onRecord(processOrder);
 export const uploads  = defineBucket().onObjectCreated(processImage);
 export const queue    = defineQueue<Job>({ fifo: true }).onMessage(processJob);
-export const mailer   = defineMailer()({ domain: "myapp.com" });
 export const api      = defineApi({ basePath: "/api" })
-  .deps(() => ({ orders, uploads, queue, mailer }))
+  .deps(() => ({ orders, uploads, queue }))
   // all deps are typed, all IAM permissions are automatic
   .get({ path: "/health" }, async ({ ok }) => ok({ status: "ok" }));
 export const site     = defineStaticSite({ dir: "dist", build: "npm run build" }).build();
@@ -173,29 +170,9 @@ export const analytics = defineTable<AnalyticsEvent>()
 
 The stream, event source mapping, batch size config, and partial failure reporting are all handled automatically.
 
-### SSR framework deployment
+### Static site deployment
 
-Deploy Nuxt, Astro SSR, or any framework with server-side rendering — CloudFront CDN with Lambda Function URL for SSR and S3 for static assets.
-
-```typescript
-import { defineApp, defineApi } from "effortless-aws";
-
-// SSR app via CloudFront + Lambda Function URL
-export const app = defineApp()({
-  server: ".output/server",
-  assets: ".output/public",
-  build: "nuxt build",
-  domain: "app.example.com",
-});
-
-// API endpoints in the same project
-export const api = defineApi({ basePath: "/api" })
-  .get({ path: "/items" }, async () => {
-    return { status: 200, body: await fetchItems() };
-  });
-```
-
-Or for static sites, use CloudFront + S3:
+Deploy a static site or SPA — CloudFront CDN in front of a private S3 bucket.
 
 ```typescript
 import { defineStaticSite } from "effortless-aws";
@@ -245,7 +222,7 @@ No manual SSM calls. No `GetParameter` permission writing. No environment variab
 
 - **Not multi-cloud.** AWS only. This focus is what makes deep integration possible.
 - **Not a managed platform.** Deploys to your AWS account. You own the resources.
-- **Not a full IaC tool.** Covers the serverless product stack (Lambda, DynamoDB, SQS, S3, SES, CloudFront). For VPCs, RDS, or ECS — use Terraform/CDK alongside.
+- **Not a full IaC tool.** Covers the serverless product stack (Lambda, DynamoDB, SQS, S3, CloudFront). For VPCs, RDS, or ECS — use Terraform/CDK alongside.
 - **Not zero-config.** You still need `effortless.jsonc` for project name and region. But that's one file, not five.
 
 ## Next steps

@@ -90,7 +90,7 @@ func printSummary(cmd *cobra.Command, result *deploy.Result) {
 	for _, h := range handlers {
 		tag := cyan(fmt.Sprintf("%-8s", "["+shortType(h.Type)+"]"))
 		switch h.Type {
-		case discover.API, discover.MCP, discover.App:
+		case discover.API:
 			fmt.Fprintf(out, "  %s %s  %s\n", tag, bold(h.ExportName), dim(h.URL))
 		case discover.Cron:
 			tz := ""
@@ -107,29 +107,10 @@ func printSummary(cmd *cobra.Command, result *deploy.Result) {
 			if len(h.SEOGenerated) > 0 {
 				extras = append(extras, "seo: "+strings.Join(h.SEOGenerated, ", "))
 			}
-			if h.Indexing != nil {
-				if h.Indexing.Submitted > 0 || h.Indexing.Failed > 0 {
-					parts := []string{fmt.Sprintf("%d submitted", h.Indexing.Submitted)}
-					if h.Indexing.Failed > 0 {
-						parts = append(parts, red(fmt.Sprintf("%d failed", h.Indexing.Failed)))
-					}
-					extras = append(extras, "indexing: "+strings.Join(parts, ", "))
-				} else {
-					extras = append(extras, fmt.Sprintf("indexing: all %d pages already indexed", h.Indexing.Skipped))
-				}
-			}
 			if len(extras) > 0 {
 				line += "  " + dim(strings.Join(extras, " | "))
 			}
 			fmt.Fprintln(out, line)
-		case discover.Mailer:
-			fmt.Fprintf(out, "  %s %s  %s\n", tag, bold(h.ExportName), dim(h.Domain))
-			if !h.Verified && len(h.DKIMRecords) > 0 {
-				fmt.Fprintf(out, "\n  %s Domain %s is not verified. Add these DNS records:\n\n", yellow("⚠"), cyan(h.Domain))
-				for _, rec := range h.DKIMRecords {
-					fmt.Fprintf(out, "    %s %s\n    %s     %s\n\n", dim("CNAME"), rec.Name, dim("→"), rec.Value)
-				}
-			}
 		default:
 			fmt.Fprintf(out, "  %s %s\n", tag, bold(h.ExportName))
 		}

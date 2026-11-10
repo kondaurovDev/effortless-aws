@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -46,9 +45,7 @@ type BundleResult struct {
 const createRequireBanner = "import { createRequire } from 'module'; const require = createRequire(import.meta.url);"
 
 // Bundle bundles a handler with esbuild, through a generated entry point.
-// AWS SDK packages stay external for Lambda handlers (the runtime provides
-// them); a worker runs in a plain Node container, so for it they are
-// bundled in.
+// AWS SDK packages stay external: the Lambda runtime provides them.
 func Bundle(input BundleInput) (*BundleResult, error) {
 	exportName := input.ExportName
 	if exportName == "" {
@@ -82,9 +79,7 @@ func Bundle(input BundleInput) (*BundleResult, error) {
 		Metafile: true,
 		Banner:   map[string]string{"js": createRequireBanner},
 		LogLevel: api.LogLevelSilent,
-	}
-	if typ != discover.Worker {
-		options.Plugins = []api.Plugin{awsSDKExternalPlugin()}
+		Plugins:  []api.Plugin{awsSDKExternalPlugin()},
 	}
 
 	result := api.Build(options)
@@ -113,45 +108,6 @@ func awsSDKExternalPlugin() api.Plugin {
 			})
 		},
 	}
-}
-
-// BundleMiddleware bundles a static site's middleware alone for
-// Lambda@Edge, so the bundle does not pull in the handler module's other
-// dependencies.
-func BundleMiddleware(projectDir, file, runtimeDir string) (string, error) {
-	absFile := file
-	if !filepath.IsAbs(absFile) {
-		absFile = filepath.Join(projectDir, file)
-	}
-	source, err := os.ReadFile(absFile)
-	if err != nil {
-		return "", err
-	}
-	entryPoint, _, err := GenerateMiddlewareEntryPoint(string(source), runtimeDir)
-	if err != nil {
-		return "", err
-	}
-	result := api.Build(api.BuildOptions{
-		Stdin: &api.StdinOptions{
-			Contents:   entryPoint,
-			Loader:     api.LoaderTS,
-			ResolveDir: filepath.Dir(absFile),
-		},
-		Bundle:   true,
-		Platform: api.PlatformNode,
-		Engines:  []api.Engine{{Name: api.EngineNode, Version: "24"}},
-		Write:    false,
-		Format:   api.FormatESModule,
-		External: []string{"@aws-sdk/*", "@smithy/*"},
-		LogLevel: api.LogLevelSilent,
-	})
-	if len(result.Errors) > 0 {
-		return "", buildError(result.Errors)
-	}
-	if len(result.OutputFiles) == 0 {
-		return "", errors.New("esbuild produced no output for middleware")
-	}
-	return string(result.OutputFiles[0].Contents), nil
 }
 
 func buildError(messages []api.Message) error {

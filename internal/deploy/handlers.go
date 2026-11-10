@@ -9,7 +9,6 @@ import (
 	ltypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
 
 	"github.com/kondaurovDev/effortless-aws/internal/aws"
-	"github.com/kondaurovDev/effortless-aws/internal/build"
 	"github.com/kondaurovDev/effortless-aws/internal/discover"
 )
 
@@ -27,15 +26,10 @@ type HandlerResult struct {
 	BucketName  string
 	Schedule    string
 	Timezone    string
-	// Site/app extras.
+	// Site extras.
 	DistributionDomain string
 	DistributionID     string
 	SEOGenerated       []string
-	Indexing           *IndexingResult
-	// Mailer extras.
-	Domain      string
-	Verified    bool
-	DKIMRecords []aws.DKIMRecord
 }
 
 var (
@@ -101,11 +95,11 @@ func (r *run) deployTable(ctx context.Context, h discover.Handler) (*HandlerResu
 	return result, nil
 }
 
-// ============ api / mcp ============
+// ============ api ============
 
 func (r *run) deployAPI(ctx context.Context, h discover.Handler) (*HandlerResult, error) {
 	env := r.env(h)
-	if h.Type == discover.API && r.cfSigning != nil {
+	if r.cfSigning != nil {
 		env.Env["EFF_CF_SIGNING_KEY"] = r.cfSigning.KeySSMPath
 		env.Env["EFF_CF_KEY_PAIR_ID"] = r.cfSigning.PublicKeyID
 		domain := r.cfDomain
@@ -115,16 +109,13 @@ func (r *run) deployAPI(ctx context.Context, h discover.Handler) (*HandlerResult
 		env.Env["EFF_CF_DOMAIN"] = domain
 		env.add(ssmPermissions...)
 	}
-	if h.Type == discover.MCP && !h.Config.HasHandler {
-		r.report.Warn("MCP handler %q has no tools, resources, or prompts registered. The server will respond to protocol messages but expose nothing.", h.ExportName)
-	}
 	fn, err := r.deployCoreLambda(ctx, coreLambdaInput{Handler: h, Env: env})
 	if err != nil {
 		return nil, err
 	}
 	lambdaName := r.name(h.ExportName)
 	invokeMode := ltypes.InvokeModeBuffered
-	if h.Type == discover.API && Config(h.Config.Config).Bool("stream", false) {
+	if Config(h.Config.Config).Bool("stream", false) {
 		invokeMode = ltypes.InvokeModeResponseStream
 	}
 	url, err := r.clients.EnsureFunctionURL(ctx, lambdaName, invokeMode)
@@ -259,123 +250,4 @@ func (r *run) deployBucket(ctx context.Context, h discover.Handler) (*HandlerRes
 	}
 	result.FunctionArn, result.Status, result.BundleSize = fn.FunctionArn, fn.Status, fn.BundleSize
 	return result, nil
-}
-
-// ============ mailer ============
-
-func (r *run) deployMailer(ctx context.Context, h discover.Handler) (*HandlerResult, error) {
-	domain := Config(h.Config.Config).String("domain")
-	identity, err := r.clients.EnsureSesIdentity(ctx, domain, r.tags(h.ExportName))
-	if err != nil {
-		return nil, fmt.Errorf("%s: ses identity: %w", h.ExportName, err)
-	}
-	status := aws.Created
-	if identity.Verified {
-		status = aws.Unchanged
-	}
-	return &HandlerResult{ExportName: h.ExportName, Type: h.Type, Status: status, Domain: identity.Domain, Verified: identity.Verified, DKIMRecords: identity.DKIMRecords}, nil
-}
-
-// ============ worker ============
-
-const workerImage = "kondaurov/effortless-aws-runner:latest"
-
-var fargateSizes = map[string][2]int{
-	"0.25vCPU-512mb": {256, 512}, "0.5vCPU-1gb": {512, 1024}, "1vCPU-2gb": {1024, 2048}, "2vCPU-4gb": {2048, 4096}, "4vCPU-8gb": {4096, 8192},
-}
-
-func (r *run) deployWorker(ctx context.Context, h discover.Handler) (*HandlerResult, error) {
-	cfg := Config(h.Config.Config)
-	env := r.env(h)
-	tags := r.tags(h.ExportName)
-	clusterName := r.in.Project + "-" + r.stage
-	serviceName := r.name(h.ExportName)
-	queueName := serviceName + "-worker"
-	logGroup := "/ecs/" + serviceName
-	bucket := r.in.Project + "-" + r.stage + "-effortless"
-	key := fmt.Sprintf("effortless/%s/%s/%s/worker.zip", r.in.Project, r.stage, h.ExportName)
-	sizeName := cfg.String("size")
-	if sizeName == "" {
-		sizeName = "0.5vCPU-1gb"
-	}
-	size, ok := fargateSizes[sizeName]
-	if !ok {
-		return nil, fmt.Errorf("%s: invalid Fargate size %q", h.ExportName, sizeName)
-	}
-	idle, err := cfg.Seconds("idleTimeout", 300)
-	if err != nil {
-		return nil, fmt.Errorf("%s: idleTimeout: %w", h.ExportName, err)
-	}
-
-	queue, err := r.clients.EnsureStandardQueueWith(ctx, queueName, map[string]string{"VisibilityTimeout": "60", "MessageRetentionPeriod": "345600"}, tags)
-	if err != nil {
-		return nil, fmt.Errorf("%s: queue: %w", h.ExportName, err)
-	}
-	runtimeDir, err := build.ResolveRuntimeDir(r.absFile(h.File))
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", h.ExportName, err)
-	}
-	bundled, err := build.Bundle(build.BundleInput{ProjectDir: r.in.ProjectDir, File: h.File, ExportName: h.ExportName, Type: discover.Worker, RuntimeDir: runtimeDir})
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", h.ExportName, err)
-	}
-	var static []build.StaticFile
-	if len(h.Config.StaticGlobs) > 0 {
-		resolved, err := build.ResolveStaticFiles(h.Config.StaticGlobs, r.in.ProjectDir)
-		if err != nil {
-			return nil, err
-		}
-		static = resolved.Files
-	}
-	zipped, err := build.Zip(bundled.Code, "", static)
-	if err != nil {
-		return nil, err
-	}
-	if err := r.clients.EnsurePrivateBucket(ctx, bucket, r.in.Region); err != nil {
-		return nil, fmt.Errorf("%s: code bucket: %w", h.ExportName, err)
-	}
-	if err := r.clients.PutObjectRaw(ctx, bucket, key, zipped); err != nil {
-		return nil, fmt.Errorf("%s: upload: %w", h.ExportName, err)
-	}
-	if err := r.clients.EnsureLogGroup(ctx, logGroup); err != nil {
-		return nil, err
-	}
-	if _, err := r.clients.EnsureCluster(ctx, clusterName, tags); err != nil {
-		return nil, fmt.Errorf("%s: cluster: %w", h.ExportName, err)
-	}
-	taskPermissions := append([]string{
-		"sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes",
-		"ecs:UpdateService", "ecs:DescribeServices", "s3:GetObject", "logs:CreateLogStream", "logs:PutLogEvents",
-	}, env.Permissions...)
-	taskRoleArn, err := r.clients.EnsureEcsTaskRole(ctx, r.in.Project, r.stage, h.ExportName, taskPermissions, tags)
-	if err != nil {
-		return nil, err
-	}
-	executionRoleArn, err := r.clients.EnsureEcsExecutionRole(ctx, r.in.Project, r.stage, tags)
-	if err != nil {
-		return nil, err
-	}
-	environment := map[string]string{
-		"EFF_CODE_URL": "s3://" + bucket + "/" + key, "EFF_WORKER_QUEUE_URL": queue.URL, "EFF_IDLE_TIMEOUT": fmt.Sprint(idle),
-		"EFF_CLUSTER": clusterName, "EFF_SERVICE": serviceName,
-	}
-	for k, v := range env.Env {
-		environment[k] = v
-	}
-	taskDefinitionArn, err := r.clients.EnsureTaskDefinition(ctx, aws.TaskDefinitionInput{
-		Family: serviceName, ContainerName: h.ExportName, Image: workerImage, Memory: size[1], CPU: size[0], Environment: environment,
-		TaskRoleArn: taskRoleArn, ExecutionRoleArn: executionRoleArn, LogGroup: logGroup, Region: r.in.Region, Tags: tags,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("%s: task definition: %w", h.ExportName, err)
-	}
-	subnets, err := r.clients.DefaultVpcSubnets(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := r.clients.EnsureService(ctx, aws.ServiceInput{Cluster: clusterName, ServiceName: serviceName, TaskDefinitionArn: taskDefinitionArn, Subnets: subnets, AssignPublicIP: true, Tags: tags}); err != nil {
-		return nil, fmt.Errorf("%s: service: %w", h.ExportName, err)
-	}
-	r.report.Bundle(h.ExportName, bundled.Code)
-	return &HandlerResult{ExportName: h.ExportName, Type: h.Type, Status: aws.Created, BundleSize: len(zipped), QueueURL: queue.URL}, nil
 }

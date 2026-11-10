@@ -65,9 +65,9 @@ eff deploy --dry-run       # discover, validate and bundle, touch nothing
 **What happens during deploy:**
 
 - Creates or updates Lambda functions, IAM roles, and related resources for each handler
-- Creates or updates Lambda Function URLs for API and MCP handlers
-- Creates or updates DynamoDB tables, SQS queues, S3 buckets, schedules, SES identities
-- Uploads static sites and SSR apps to S3 + CloudFront
+- Creates or updates Lambda Function URLs for API handlers
+- Creates or updates DynamoDB tables, SQS queues, S3 buckets, schedules
+- Uploads static sites to S3 + CloudFront
 - Creates a shared dependency layer from `dependencies` in `package.json`, reused while they do not change
 - Warns about missing SSM parameters declared via `defineSecret()` (see [`config`](#config))
 
@@ -108,7 +108,7 @@ Show CloudWatch logs for a handler.
 eff logs <handler> [options]
 ```
 
-Shows recent logs from the handler's Lambda function (or a worker's container). Use `--tail` to keep polling for new ones.
+Shows recent logs from the handler's Lambda function. Use `--tail` to keep polling for new ones.
 
 ```bash
 eff logs processOrder              # last 5 minutes

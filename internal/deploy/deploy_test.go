@@ -60,23 +60,18 @@ func TestResolveEnv(t *testing.T) {
 	d := discovered(
 		handler(discover.Table, "orders", nil),
 		handler(discover.Bucket, "Files", nil),
-		handler(discover.Mailer, "mail", &discover.ExtractedConfig{Config: map[string]any{"domain": "example.com"}}),
 		handler(discover.Queue, "jobs", nil),
-		handler(discover.Worker, "crunch", &discover.ExtractedConfig{Config: map[string]any{"idleTimeout": "10m"}}),
 	)
-	res, err := buildResources(d, "proj", "dev")
-	if err != nil {
-		t.Fatal(err)
-	}
-	env := resolveEnv([]string{"orders", "Files", "mail", "jobs", "crunch"}, []discover.SecretEntry{{PropName: "dbUrl", SSMKey: "db-url"}}, res, "proj", "dev")
+	res := buildResources(d, "proj", "dev")
+	env := resolveEnv([]string{"orders", "Files", "jobs"}, []discover.SecretEntry{{PropName: "dbUrl", SSMKey: "db-url"}}, res, "proj", "dev")
 	want := map[string]string{
-		"EFF_DEP_orders": "table:proj-dev-orders", "EFF_DEP_Files": "bucket:proj-dev-files", "EFF_DEP_mail": "mailer:example.com",
-		"EFF_DEP_jobs": "queue:proj-dev-jobs", "EFF_DEP_crunch": "worker:proj-dev-crunch:600", "EFF_PARAM_dbUrl": "/proj/dev/db-url",
+		"EFF_DEP_orders": "table:proj-dev-orders", "EFF_DEP_Files": "bucket:proj-dev-files",
+		"EFF_DEP_jobs": "queue:proj-dev-jobs", "EFF_PARAM_dbUrl": "/proj/dev/db-url",
 	}
 	if !reflect.DeepEqual(env.Env, want) {
 		t.Fatalf("env %v", env.Env)
 	}
-	for _, p := range []string{"dynamodb:GetItem", "s3:GetObject", "ses:SendEmail", "sqs:SendMessage", "ecs:UpdateService", "ssm:GetParameter"} {
+	for _, p := range []string{"dynamodb:GetItem", "s3:GetObject", "sqs:SendMessage", "ssm:GetParameter"} {
 		found := false
 		for _, have := range env.Permissions {
 			if have == p {

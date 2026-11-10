@@ -10,7 +10,6 @@ import (
 )
 
 const basicExecutionPolicyArn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
-const ecsExecutionPolicyArn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
 
 // iamPropagation is how long a freshly created role takes to be usable by
 // the service that assumes it.
@@ -147,18 +146,6 @@ func (c *Clients) EnsureRole(ctx context.Context, project, stage, name string, a
 	})
 }
 
-// EnsureEdgeRole is a Lambda@Edge execution role.
-func (c *Clients) EnsureEdgeRole(ctx context.Context, project, stage, name string, tags Tags) (string, error) {
-	return c.ensureRoleSpec(ctx, roleSpec{
-		roleName:    StdName(project, stage, name) + "-role",
-		description: "Execution role for Lambda@Edge function " + name,
-		trust:       assumeRolePolicy("lambda.amazonaws.com", "edgelambda.amazonaws.com"),
-		managed:     []string{basicExecutionPolicyArn},
-		tags:        tags,
-		tagExisting: true,
-	})
-}
-
 // EnsureSchedulerRole lets EventBridge Scheduler invoke one Lambda.
 func (c *Clients) EnsureSchedulerRole(ctx context.Context, project, stage, name, lambdaArn string, tags Tags) (string, error) {
 	return c.ensureRoleSpec(ctx, roleSpec{
@@ -170,31 +157,6 @@ func (c *Clients) EnsureSchedulerRole(ctx context.Context, project, stage, name,
 		inlineResource: lambdaArn,
 		tags:           tags,
 		tagExisting:    true,
-	})
-}
-
-// EnsureEcsTaskRole is what a worker's container runs as.
-func (c *Clients) EnsureEcsTaskRole(ctx context.Context, project, stage, name string, actions []string, tags Tags) (string, error) {
-	return c.ensureRoleSpec(ctx, roleSpec{
-		roleName:      StdName(project, stage, name) + "-task-role",
-		description:   "ECS task role for worker " + name,
-		trust:         assumeRolePolicy("ecs-tasks.amazonaws.com"),
-		inlineName:    name,
-		inlineActions: actions,
-		tags:          tags,
-		tagExisting:   true,
-	})
-}
-
-// EnsureEcsExecutionRole lets Fargate pull images and write logs; shared by
-// the project's workers.
-func (c *Clients) EnsureEcsExecutionRole(ctx context.Context, project, stage string, tags Tags) (string, error) {
-	return c.ensureRoleSpec(ctx, roleSpec{
-		roleName:    project + "-" + stage + "-ecs-execution-role",
-		description: "ECS execution role for project " + project,
-		trust:       assumeRolePolicy("ecs-tasks.amazonaws.com"),
-		managed:     []string{ecsExecutionPolicyArn},
-		tags:        tags,
 	})
 }
 

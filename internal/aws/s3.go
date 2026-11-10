@@ -16,8 +16,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 )
 
-// contentTypes maps extensions for uploads; the same table the runtime's
-// app wrapper serves with.
+// contentTypes maps extensions to the Content-Type of uploaded files.
 var contentTypes = map[string]string{
 	".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
 	".js": "application/javascript; charset=utf-8", ".mjs": "application/javascript; charset=utf-8",

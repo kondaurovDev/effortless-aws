@@ -18,7 +18,7 @@ const (
 	pricePerRequest  = 0.0000002
 )
 
-var nonLambdaTypes = map[discover.HandlerType]bool{discover.Worker: true, discover.StaticSite: true, discover.App: true, discover.Mailer: true}
+var nonLambdaTypes = map[discover.HandlerType]bool{discover.StaticSite: true}
 
 func formatMs(ms float64) string {
 	switch {
@@ -89,7 +89,7 @@ func statsCmd() *cobra.Command {
 				return notFound(cmd, args[0], available)
 			}
 			if nonLambdaTypes[h.Type] {
-				return fail("%q is a %s handler. Stats are only supported for Lambda handlers (api, table, queue, bucket, cron, mcp).", h.ExportName, shortType(h.Type))
+				return fail("%q is a %s handler. Stats are only supported for Lambda handlers (api, table, queue, bucket, cron).", h.ExportName, shortType(h.Type))
 			}
 			ctx := cmd.Context()
 			clients, err := aws.New(ctx, p.region)

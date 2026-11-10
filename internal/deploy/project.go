@@ -78,10 +78,7 @@ func discoverAndValidate(in *Input, stage string) (*validated, error) {
 	if errs := validateHandlerNames(all); len(errs) > 0 {
 		return nil, fmt.Errorf("invalid handler names:\n  ✗ %s", strings.Join(errs, "\n  ✗ "))
 	}
-	res, err := buildResources(all, in.Project, stage)
-	if err != nil {
-		return nil, err
-	}
+	res := buildResources(all, in.Project, stage)
 	if errs := validateDeps(all, res); len(errs) > 0 {
 		return nil, fmt.Errorf("unresolved deps:\n  ✗ %s", strings.Join(errs, "\n  ✗ "))
 	}
@@ -131,7 +128,7 @@ func Run(ctx context.Context, in *Input) (*Result, error) {
 
 	needsLambda := false
 	for _, h := range v.handlers {
-		if h.Type != discover.Worker {
+		if h.Config.HasHandler {
 			needsLambda = true
 		}
 	}
@@ -175,7 +172,7 @@ func Run(ctx context.Context, in *Input) (*Result, error) {
 
 	hasSites := false
 	for _, res := range results {
-		if res.Type == discover.StaticSite || res.Type == discover.App {
+		if res.Type == discover.StaticSite {
 			hasSites = true
 		}
 	}
@@ -280,18 +277,18 @@ func (r *run) resolveCFDomain(ctx context.Context, handlers []discover.Handler) 
 	return ""
 }
 
-// deployAll runs the handlers in parallel. Sites and apps that route to
-// APIs or buckets wait for a first phase, since they need the Function URLs.
+// deployAll runs the handlers in parallel. Sites that route to APIs or
+// buckets wait for a first phase, since they need the Function URLs.
 func (r *run) deployAll(ctx context.Context, v *validated) ([]*HandlerResult, error) {
 	var first, second []discover.Handler
 	twoPhase := false
 	for _, h := range v.handlers {
-		if (h.Type == discover.StaticSite || h.Type == discover.App) && (len(h.Config.APIRoutes) > 0 || len(h.Config.BucketRoutes) > 0) {
+		if h.Type == discover.StaticSite && (len(h.Config.APIRoutes) > 0 || len(h.Config.BucketRoutes) > 0) {
 			twoPhase = true
 		}
 	}
 	for _, h := range v.handlers {
-		if twoPhase && (h.Type == discover.StaticSite || h.Type == discover.App) {
+		if twoPhase && h.Type == discover.StaticSite {
 			second = append(second, h)
 		} else {
 			first = append(first, h)
@@ -313,7 +310,7 @@ func (r *run) deployAll(ctx context.Context, v *validated) ([]*HandlerResult, er
 				}
 				mu.Lock()
 				results = append(results, res)
-				if res.Type == discover.API || res.Type == discover.MCP {
+				if res.Type == discover.API {
 					apiURLs[res.ExportName] = strings.TrimSuffix(strings.TrimPrefix(res.URL, "https://"), "/")
 				}
 				mu.Unlock()
@@ -335,14 +332,14 @@ func (r *run) deployAll(ctx context.Context, v *validated) ([]*HandlerResult, er
 	return results, nil
 }
 
-// deployHandler dispatches on the handler type. Sites and apps get the
-// API URL map when they run in the second phase; in a single phase they
-// have no routes and get nil.
+// deployHandler dispatches on the handler type. Sites get the API URL map
+// when they run in the second phase; in a single phase they have no routes
+// and get nil.
 func (r *run) deployHandler(ctx context.Context, h discover.Handler, apiURLs map[string]string) (*HandlerResult, error) {
 	switch h.Type {
 	case discover.Table:
 		return r.deployTable(ctx, h)
-	case discover.API, discover.MCP:
+	case discover.API:
 		return r.deployAPI(ctx, h)
 	case discover.Cron:
 		return r.deployCron(ctx, h)
@@ -350,14 +347,8 @@ func (r *run) deployHandler(ctx context.Context, h discover.Handler, apiURLs map
 		return r.deployQueue(ctx, h)
 	case discover.Bucket:
 		return r.deployBucket(ctx, h)
-	case discover.Mailer:
-		return r.deployMailer(ctx, h)
 	case discover.StaticSite:
 		return r.deploySite(ctx, h, apiURLs)
-	case discover.App:
-		return r.deployApp(ctx, h, apiURLs)
-	case discover.Worker:
-		return r.deployWorker(ctx, h)
 	}
 	return nil, fmt.Errorf("%s: unknown handler type %q", h.ExportName, h.Type)
 }
